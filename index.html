@@ -46,6 +46,16 @@
     <div id="sync-modal-body" class="glass-panel rounded-2xl max-w-lg w-full p-5 border border-cyan-500/40 max-h-[90vh] overflow-y-auto"></div>
   </div>
 
+  <!-- Generic / Custom Polyhedral Dice Roller Modal -->
+  <div id="dice-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div id="dice-modal-body" class="glass-panel rounded-2xl max-w-xl w-full p-5 border border-indigo-500/50 max-h-[92vh] overflow-y-auto"></div>
+  </div>
+
+  <!-- Ally Target Picker Modal -->
+  <div id="target-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div id="target-modal-body" class="glass-panel rounded-2xl max-w-md w-full p-5 border border-emerald-500/50 max-h-[90vh] overflow-y-auto"></div>
+  </div>
+
   <!-- Top Navigation & Global Controls -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-4 py-3">
     <div class="max-w-7xl mx-auto flex flex-col gap-3">
@@ -54,15 +64,18 @@
           <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center font-black text-white text-sm shadow-lg shadow-cyan-500/20">CB</div>
           <div>
             <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">COSMIC BLAZE TTRPG</h1>
-            <p class="text-xs text-slate-400">Bronze EVC Squad • Interactive Sheet &amp; Dice Companion</p>
+            <p id="header-subtitle" class="text-xs text-slate-400">Bronze EVC Squad • Interactive Sheet &amp; Dice Companion</p>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
-          <button id="btn-open-sync" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-500/50 transition flex items-center gap-1.5"><span id="sync-dot" class="w-2 h-2 rounded-full bg-slate-500"></span><span id="sync-label">Local Mode</span></button>
-          <button id="btn-start-combat" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/25 transition">Start Combat (2E)</button>
-          <button id="btn-new-turn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition">New Turn (+2E)</button>
-          <button id="btn-post-combat" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 transition">Post-Combat Heal</button>
-          <button id="btn-reset-mission" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">Reset Mission</button>
+          <button id="btn-open-dice" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-500/20 text-indigo-200 border border-indigo-400/50 hover:bg-indigo-500/30 transition flex items-center gap-1 shadow-sm shadow-indigo-500/20"><span>🎲</span><span>Custom Dice</span></button>
+          <button id="btn-open-sync" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-500/50 transition flex items-center gap-1.5"><span id="sync-dot" class="w-2 h-2 rounded-full bg-slate-500"></span><span id="sync-label">Local Mode</span></button>
+          <div id="gm-header-controls" class="flex flex-wrap items-center gap-1.5">
+            <button id="btn-start-combat" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/25 transition">Start Combat (2E)</button>
+            <button id="btn-new-turn" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition">New Turn (+2E)</button>
+            <button id="btn-post-combat" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 transition">Post-Combat Heal</button>
+            <button id="btn-reset-mission" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">Reset Mission</button>
+          </div>
         </div>
       </div>
 
@@ -73,6 +86,9 @@
 
   <!-- Main 3-Column Content -->
   <main class="flex-1 max-w-7xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <!-- GM-Only Encounter Board (replaces Left + Center columns when Encounter tab is active) -->
+    <section id="encounter-panel" class="hidden lg:col-span-9 flex-col gap-4"></section>
+
     <!-- Left Column: Character Stats, Energy, Injury, Strain -->
     <section id="left-panel" class="lg:col-span-4 flex flex-col gap-4"></section>
 
@@ -88,10 +104,114 @@
       const STORAGE_KEY = 'cosmic_blaze_sheets_v1';
       const SYNC_KEY = 'cosmic_blaze_sync_v1';
 
-      let syncConfig = { dbUrl: '', roomCode: 'EVC-BRONZE', connected: false, status: 'local', lastError: '' };
+      let syncConfig = { dbUrl: '', roomCode: 'EVC-BRONZE', appUrl: '', connected: false, status: 'local', lastError: '' };
+      let lockedChar = null; // Set via ?char=<id> so players can only interact with their assigned sheet
       let syncInterval = null;
       let syncModalOpen = false;
+      let diceModalOpen = false;
       let isSyncing = false;
+      let localMutationSeq = 0;
+      let lastSyncedHash = '';
+      let lastHouseWinsSeen = 0;
+      let hasInitialRoomSync = false;
+      let lastAnimatedRollId = null;
+      let resetConfirmTimer = null;
+      let clearEncounterConfirmTimer = null;
+      let encounterSyncDebounce = null;
+
+      let targetModalState = {
+        open: false,
+        casterId: 'buck',
+        abilityKey: '',
+        tierCost: 1,
+        wendigoPay: 'energy' // 'energy' | 'strain'
+      };
+
+      const ENCOUNTER_PRESETS = {
+        roach: {
+          preset: 'roach',
+          baseName: 'Crag Roach',
+          alwaysNumber: true,
+          maxInjury: 4,
+          dr: 1,
+          armor: 0,
+          atk: 5,
+          def: 5,
+          weak: 4,
+          note: 'Pack Tactics (+1d6/extra ally, max +3d6)'
+        },
+        elite: {
+          preset: 'elite',
+          baseName: 'Armor Elite',
+          alwaysNumber: true,
+          maxInjury: 7,
+          dr: 0,
+          armor: 4,
+          atk: 8,
+          def: 7,
+          weak: 5,
+          note: '1 Signature Trick / encounter'
+        },
+        monarch: {
+          preset: 'monarch',
+          baseName: 'Crag Monarch',
+          alwaysNumber: false,
+          maxInjury: 10,
+          dr: 2,
+          armor: 4,
+          atk: 9,
+          def: 8,
+          weak: 6,
+          note: 'Sheds Severed Limb (3 Inj, 5d6) at 3 & 6 Injury. Phase 2 at 8 Injury: DR drops 2 -> 1, humanoid arms emerge.'
+        },
+        limb: {
+          preset: 'limb',
+          baseName: 'Severed Limb',
+          alwaysNumber: true,
+          maxInjury: 3,
+          dr: 0,
+          armor: 0,
+          atk: 5,
+          def: 5,
+          weak: 3,
+          note: ''
+        },
+        custom: {
+          preset: 'custom',
+          baseName: 'Custom Enemy',
+          alwaysNumber: true,
+          maxInjury: 5,
+          dr: 0,
+          armor: 0,
+          atk: 6,
+          def: 6,
+          weak: 4,
+          note: ''
+        }
+      };
+
+      const STANDARD_DICE = [4, 6, 8, 10, 12, 20, 100];
+      let genericDiceState = {
+        counts: { 4: 0, 6: 2, 8: 0, 10: 0, 12: 0, 20: 0, 100: 0 },
+        customDice: [], // [{ sides: 3, count: 1 }]
+        newCustomCount: 1,
+        newCustomSides: 3,
+        modifier: 0,
+        evalMode: 'sum', // 'sum' | 'wins_normal' | 'wins_adv' | 'wins_dis'
+        actorMode: 'active', // 'active' | 'vex' | 'rul3tt3' | 'satsuki' | 'buck' | 'custom'
+        customActorName: 'GM',
+        label: '',
+        rawFormulaOverride: null
+      };
+
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
 
       const CHARACTERS = {
         vex: {
@@ -174,7 +294,7 @@
             { id: 'void_decay', name: 'Abyssal Orb — Void Decay', cost: 2, timing: 'Prep', roll: 'attack', desc: '7d6 corrupting orb. On a hit, erodes 2 Armor Points (or -1 DR for 1 round) and grants the next ally to attack that target +1d6.' }
           ],
           ultimate: {
-            name: 'Open the Seventh Page',
+            name: 'Communion with the Demiurge',
             cost: 5,
             desc: 'Makes one 9d6 Voidgazer/Mind roll against all enemies in a zone. Losers are Dominated for 1 round (lose turn, -2d6 Defense, or strike nearest ally). Zone becomes Void Terrain (2 Injury ignoring Armor to leave).'
           }
@@ -242,6 +362,7 @@
           energySpentThisTurn: 0,
           injury: 0,
           strain: 0,
+          collateralStrain: 0,
           tempArmor: 0,
           painSuppressed: false,
           triageCleared: 0, // 0, 2, or 4
@@ -255,15 +376,52 @@
         };
       }
 
+      function normalizeEnemyEntry(raw) {
+        const st = (raw && raw.statuses) || {};
+        return {
+          id: String((raw && raw.id) || ('foe_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7))),
+          preset: (raw && raw.preset) || 'custom',
+          name: String((raw && raw.name) != null ? raw.name : 'Custom Enemy'),
+          injury: Math.max(0, parseInt(raw && raw.injury, 10) || 0),
+          maxInjury: Math.max(1, parseInt(raw && raw.maxInjury, 10) || 5),
+          dr: Math.max(0, parseInt(raw && raw.dr, 10) || 0),
+          armor: Math.max(0, parseInt(raw && raw.armor, 10) || 0),
+          atk: Math.max(1, parseInt(raw && raw.atk, 10) || 5),
+          def: Math.max(1, parseInt(raw && raw.def, 10) || 5),
+          weak: Math.max(1, parseInt(raw && raw.weak, 10) || 4),
+          mod: parseInt(raw && raw.mod, 10) || 0,
+          note: String((raw && raw.note) != null ? raw.note : ''),
+          statuses: {
+            staggered: Boolean(st.staggered),
+            confused: Boolean(st.confused),
+            stunned: Boolean(st.stunned),
+            pinned: Boolean(st.pinned),
+            minusDr: Boolean(st.minusDr)
+          }
+        };
+      }
+
+      function normalizeEncounterList(rawList) {
+        if (!rawList) return [];
+        const arr = Array.isArray(rawList)
+          ? rawList
+          : (typeof rawList === 'object' ? Object.values(rawList) : []);
+        return arr.filter(Boolean).map(normalizeEnemyEntry);
+      }
+
       function createDefaultState() {
         return {
+          activeView: 'character', // 'character' | 'encounter' (GM only)
           activeChar: 'vex',
           centerTab: 'kit', // 'kit' | 'universal'
           universalFilter: 'All',
           rollMode: 'normal', // 'normal' (4-6) | 'advantage' (3-6) | 'disadvantage' (5-6)
+          houseWinsAt: 0,
+          houseWinsActive: false,
           customMod: 0,
           lastRoll: null,
           log: [],
+          encounter: [],
           chars: {
             vex: createDefaultCharState('vex'),
             rul3tt3: createDefaultCharState('rul3tt3'),
@@ -282,6 +440,8 @@
           return {
             ...def,
             ...parsed,
+            encounter: normalizeEncounterList(parsed.encounter),
+            houseWinsActive: Boolean(parsed.houseWinsActive),
             chars: {
               vex: { ...def.chars.vex, ...(parsed.chars && parsed.chars.vex) },
               rul3tt3: { ...def.chars.rul3tt3, ...(parsed.chars && parsed.chars.rul3tt3) },
@@ -306,7 +466,11 @@
 
       function saveSyncConfig() {
         try {
-          localStorage.setItem(SYNC_KEY, JSON.stringify({ dbUrl: syncConfig.dbUrl, roomCode: syncConfig.roomCode }));
+          localStorage.setItem(SYNC_KEY, JSON.stringify({
+            dbUrl: syncConfig.dbUrl,
+            roomCode: syncConfig.roomCode,
+            appUrl: syncConfig.appUrl
+          }));
         } catch (e) {}
       }
 
@@ -317,6 +481,7 @@
             const parsed = JSON.parse(raw);
             if (parsed.dbUrl) syncConfig.dbUrl = parsed.dbUrl;
             if (parsed.roomCode) syncConfig.roomCode = parsed.roomCode;
+            if (parsed.appUrl) syncConfig.appUrl = parsed.appUrl;
           }
         } catch (e) {}
       }
@@ -353,52 +518,158 @@
         }
       }
 
+      function markLocalMutation() {
+        localMutationSeq += 1;
+      }
+
       function syncChar(charId) {
+        markLocalMutation();
         pushPath(`/chars/${charId}`, state.chars[charId]);
       }
 
       function syncAllChars() {
+        markLocalMutation();
         pushPath('/chars', state.chars);
       }
 
-      function syncRollMode() {
-        pushPath('/rollMode', state.rollMode);
+      function syncHouseWins() {
+        markLocalMutation();
+        pushPath('/houseWinsAt', state.houseWinsAt);
+        pushPath('/houseWinsActive', Boolean(state.houseWinsActive));
+      }
+
+      function syncHouseWinsActive() {
+        markLocalMutation();
+        pushPath('/houseWinsActive', Boolean(state.houseWinsActive));
+      }
+
+      function syncEncounter() {
+        if (lockedChar) return;
+        markLocalMutation();
+        pushPath('/encounter', state.encounter);
+      }
+
+      function scheduleEncounterSync() {
+        if (lockedChar) return;
+        markLocalMutation();
+        if (encounterSyncDebounce) clearTimeout(encounterSyncDebounce);
+        encounterSyncDebounce = setTimeout(() => {
+          encounterSyncDebounce = null;
+          pushPath('/encounter', state.encounter);
+        }, 320);
       }
 
       function syncLastRoll() {
+        markLocalMutation();
         pushPath('/lastRoll', state.lastRoll);
       }
 
       function syncLogEntry(entry) {
+        markLocalMutation();
         pushPath('/log', entry, 'POST');
+      }
+
+      function computeRoomFingerprint(chars, lastRoll, logTopId, logLen, houseWinsAt, houseWinsActive, encounter) {
+        return JSON.stringify({
+          chars,
+          lastRollId: lastRoll && (lastRoll.id || lastRoll.label),
+          lastRoll,
+          logTopId,
+          logLen,
+          houseWinsAt,
+          houseWinsActive,
+          encounter: lockedChar ? null : encounter
+        });
+      }
+
+      async function pruneRemoteLogIfNeeded(rawLogObj) {
+        if (!rawLogObj || typeof rawLogObj !== 'object') return;
+        const keys = Object.keys(rawLogObj);
+        if (keys.length <= 55) return;
+        const pairs = keys
+          .map(k => ({ key: k, entry: rawLogObj[k] }))
+          .filter(p => p.entry)
+          .sort((a, b) => (b.entry.id || 0) - (a.entry.id || 0))
+          .slice(0, 40);
+        const trimmed = {};
+        pairs.forEach(p => { trimmed[p.key] = p.entry; });
+        await pushPath('/log', trimmed, 'PUT');
       }
 
       async function pollRoom() {
         if (!syncConfig.connected || !syncConfig.dbUrl || isSyncing) return;
         isSyncing = true;
+        const seqAtStart = localMutationSeq;
         try {
           const res = await fetch(roomEndpoint());
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
           syncConfig.status = 'live';
           syncConfig.lastError = '';
+
+          // Discard stale poll snapshot if the local user acted while fetch was in flight
+          if (seqAtStart !== localMutationSeq) return;
+
           if (data && typeof data === 'object') {
+            const nextChars = { ...state.chars };
             if (data.chars) {
               Object.keys(state.chars).forEach(k => {
                 if (data.chars[k]) {
-                  state.chars[k] = { ...createDefaultCharState(k), ...data.chars[k] };
+                  nextChars[k] = { ...createDefaultCharState(k), ...data.chars[k] };
                 }
               });
             }
-            if (data.rollMode) state.rollMode = data.rollMode;
-            if (data.lastRoll) state.lastRoll = data.lastRoll;
+            const nextLastRoll = data.lastRoll || state.lastRoll;
+            let nextLog = state.log;
             if (data.log && typeof data.log === 'object') {
               const entries = Object.values(data.log).filter(Boolean);
               entries.sort((a, b) => (b.id || 0) - (a.id || 0));
-              state.log = entries.slice(0, 40);
+              nextLog = entries.slice(0, 40);
+              if (Object.keys(data.log).length > 55) {
+                pruneRemoteLogIfNeeded(data.log);
+              }
+            } else if (data.log === null) {
+              nextLog = [];
             }
-            saveState();
-            render();
+
+            const remoteHouseWins = Number(data.houseWinsAt) || 0;
+            const remoteHouseWinsActive = Boolean(data.houseWinsActive);
+            const nextEncounter = lockedChar ? [] : normalizeEncounterList(data.encounter);
+            const fp = computeRoomFingerprint(
+              nextChars,
+              nextLastRoll,
+              nextLog[0] ? nextLog[0].id : 0,
+              nextLog.length,
+              remoteHouseWins,
+              remoteHouseWinsActive,
+              nextEncounter
+            );
+
+            if (fp !== lastSyncedHash) {
+              lastSyncedHash = fp;
+              state.chars = nextChars;
+              state.lastRoll = nextLastRoll;
+              state.log = nextLog;
+              state.houseWinsActive = remoteHouseWinsActive;
+              if (!lockedChar) {
+                state.encounter = nextEncounter;
+              }
+              if (remoteHouseWins > lastHouseWinsSeen) {
+                if (hasInitialRoomSync) {
+                  state.rollMode = 'advantage';
+                  showToast('The House Always Wins! Allies set to Advantage (3–6 = Win).', 'success');
+                }
+                lastHouseWinsSeen = remoteHouseWins;
+                state.houseWinsAt = remoteHouseWins;
+              }
+              hasInitialRoomSync = true;
+              saveState();
+              render();
+              if (diceModalOpen) renderDiceModalResultOnly();
+              if (targetModalState.open) renderTargetModal();
+            } else {
+              hasInitialRoomSync = true;
+            }
           } else {
             // Room is empty: initialize it with our current state
             await pushFullRoom();
@@ -413,17 +684,23 @@
       }
 
       async function pushFullRoom() {
+        markLocalMutation();
         const logObj = {};
         state.log.forEach((entry, i) => {
           const key = `init_${Date.now()}_${i}`;
           logObj[key] = entry;
         });
-        await pushPath('', {
+        const payload = {
           chars: state.chars,
-          rollMode: state.rollMode,
+          houseWinsAt: state.houseWinsAt || 0,
+          houseWinsActive: Boolean(state.houseWinsActive),
           lastRoll: state.lastRoll,
           log: logObj
-        }, 'PUT');
+        };
+        if (!lockedChar) {
+          payload.encounter = state.encounter;
+        }
+        await pushPath('', payload, 'PUT');
       }
 
       async function connectRoom(dbUrl, roomCode) {
@@ -437,6 +714,8 @@
         syncConfig.connected = true;
         syncConfig.status = 'connecting';
         syncConfig.lastError = '';
+        hasInitialRoomSync = false;
+        lastSyncedHash = '';
         saveSyncConfig();
         updateSyncBadge();
 
@@ -495,24 +774,41 @@
         document.body.removeChild(ta);
       }
 
+      function getDefaultBasePageUrl() {
+        if (window.location.origin && window.location.origin !== 'null') {
+          return window.location.origin + window.location.pathname;
+        }
+        return (window.location.href || '').split('?')[0].split('#')[0] || 'https://YOUR-USERNAME.github.io/index.html';
+      }
+
       function buildShareLink(charId = '') {
-        const base = window.location.origin && window.location.origin !== 'null'
-          ? window.location.origin + window.location.pathname
-          : 'https://YOUR-USERNAME.github.io/cosmic_blaze_sheets.html';
+        const appUrlInput = document.getElementById('input-app-url');
+        if (appUrlInput && appUrlInput.value.trim()) {
+          syncConfig.appUrl = appUrlInput.value.trim().split('?')[0].split('#')[0];
+          saveSyncConfig();
+        }
+        const urlInput = document.getElementById('input-db-url');
+        const roomInput = document.getElementById('input-room-code');
+        const effectiveDb = normalizeDbUrl((urlInput && urlInput.value.trim()) || syncConfig.dbUrl);
+        const effectiveRoom = sanitizeRoom((roomInput && roomInput.value.trim()) || syncConfig.roomCode);
+
+        const base = (syncConfig.appUrl || '').trim() || getDefaultBasePageUrl();
         const params = new URLSearchParams();
-        params.set('db', syncConfig.dbUrl);
-        params.set('room', syncConfig.roomCode);
+        if (effectiveDb) params.set('db', effectiveDb);
+        if (effectiveDb || effectiveRoom) params.set('room', effectiveRoom);
         if (charId) params.set('char', charId);
-        return `${base}?${params.toString()}`;
+        const qs = params.toString();
+        return qs ? `${base}?${qs}` : base;
       }
 
       function updateSyncBadge() {
         const dot = document.getElementById('sync-dot');
         const label = document.getElementById('sync-label');
         if (!dot || !label) return;
+        const suffix = lockedChar ? '' : ' • Links';
         if (syncConfig.status === 'live') {
           dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-          label.textContent = `Live: ${syncConfig.roomCode}`;
+          label.textContent = `Live: ${syncConfig.roomCode}${suffix}`;
         } else if (syncConfig.status === 'connecting') {
           dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
           label.textContent = 'Connecting...';
@@ -521,7 +817,7 @@
           label.textContent = 'Sync Error';
         } else {
           dot.className = 'w-2 h-2 rounded-full bg-slate-500';
-          label.textContent = 'Local Mode';
+          label.textContent = lockedChar ? 'Offline Sheet' : 'Sync & Player Links';
         }
       }
 
@@ -537,19 +833,62 @@
         modal.classList.remove('hidden');
         modal.classList.add('flex');
 
-        const shareSection = syncConfig.connected ? `
+        const safeRoom = escapeHtml(syncConfig.roomCode);
+        const safeDbUrl = escapeHtml(syncConfig.dbUrl);
+        const safeAppUrl = escapeHtml((syncConfig.appUrl || '').trim() || getDefaultBasePageUrl());
+        const safeErr = escapeHtml(syncConfig.lastError);
+
+        // Restricted Player Sync Status View (prevents locked players from seeing GM links or overwriting full room)
+        if (lockedChar && CHARACTERS[lockedChar]) {
+          const pch = CHARACTERS[lockedChar];
+          body.innerHTML = `
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 class="text-base font-bold text-white flex items-center gap-1.5"><span>🔒</span><span>Player Connection Status</span></h2>
+                <p class="text-xs text-slate-400">Assigned Character Sheet: <strong class="text-white">${escapeHtml(pch.name)}</strong> (${escapeHtml(pch.player)})</p>
+              </div>
+              <button type="button" id="btn-close-sync" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold">✕</button>
+            </div>
+            <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-3.5 text-xs space-y-1.5 mb-3">
+              <div class="flex items-center justify-between">
+                <span class="text-slate-400">Campaign Room:</span>
+                <span class="font-mono font-bold text-cyan-300">${safeRoom}</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-slate-400">Sync Status:</span>
+                <span class="font-bold ${syncConfig.status === 'live' ? 'text-emerald-400' : syncConfig.status === 'error' ? 'text-rose-400' : 'text-slate-300'}">${syncConfig.status === 'live' ? 'Connected (Live)' : syncConfig.status === 'connecting' ? 'Connecting...' : syncConfig.status === 'error' ? 'Connection Error' : 'Local / Offline'}</span>
+              </div>
+            </div>
+            ${safeErr ? `<div class="p-2 mb-3 rounded-lg bg-rose-950/70 border border-rose-500/50 text-xs text-rose-200">Sync Error: ${safeErr}</div>` : ''}
+            ${syncConfig.dbUrl ? `
+              <button type="button" id="btn-player-reconnect" class="w-full py-2 px-3 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition">Reconnect / Refresh Room</button>
+            ` : `
+              <p class="text-[11px] text-slate-400">Ask your GM for a Live Room character link to sync automatically with the table.</p>
+            `}
+          `;
+          return;
+        }
+
+        const shareSection = `
           <div class="mt-4 pt-4 border-t border-slate-800">
-            <div class="text-xs font-bold uppercase tracking-wider text-emerald-300 mb-2">1-Click Player Invite Links</div>
-            <p class="text-[11px] text-slate-400 mb-2.5">Once hosted on GitHub Pages, send each player their direct link—it auto-connects them to <strong class="text-white">${syncConfig.roomCode}</strong> on their character tab.</p>
+            <div class="flex items-center justify-between mb-1.5">
+              <div class="text-xs font-bold uppercase tracking-wider text-emerald-300">Character-Locked Player Invite Links</div>
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-200 font-semibold">Sheet-Locked</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mb-2.5">Each player link locks that player strictly to <strong class="text-white">their own character sheet</strong> (other sheets become view-only status badges and GM controls are hidden)${syncConfig.connected ? ` and auto-connects to <strong class="text-white">${safeRoom}</strong>` : ''}.</p>
+            <div class="mb-2.5">
+              <label for="input-app-url" class="block text-[11px] font-semibold text-slate-300 mb-1">Hosted App Page URL (auto-detected when hosted on GitHub Pages)</label>
+              <input id="input-app-url" type="text" value="${safeAppUrl}" placeholder="https://your-username.github.io/index.html" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-[11px] text-slate-200 font-mono focus:outline-none focus:border-cyan-400" />
+            </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <button data-copy-link="" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-cyan-200 text-left flex justify-between items-center"><span>GM / All Tabs</span><span class="text-[10px] text-slate-400">Copy</span></button>
-              <button data-copy-link="vex" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-cyan-200 text-left flex justify-between items-center"><span>Vex Draden (Kellis)</span><span class="text-[10px] text-slate-400">Copy</span></button>
-              <button data-copy-link="rul3tt3" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-amber-200 text-left flex justify-between items-center"><span>Rul3tt3 (Jagger)</span><span class="text-[10px] text-slate-400">Copy</span></button>
-              <button data-copy-link="satsuki" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-violet-200 text-left flex justify-between items-center"><span>Suisei Satsuki (Kiko)</span><span class="text-[10px] text-slate-400">Copy</span></button>
-              <button data-copy-link="buck" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-200 text-left flex justify-between items-center sm:col-span-2"><span>Buck McWagon (Kyle)</span><span class="text-[10px] text-slate-400">Copy</span></button>
+              <button type="button" data-copy-link="vex" class="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/30 text-xs font-semibold text-cyan-200 text-left flex justify-between items-center"><span>🔒 Vex Draden (Kellis)</span><span class="text-[10px] text-slate-400">Copy</span></button>
+              <button type="button" data-copy-link="rul3tt3" class="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-amber-500/30 text-xs font-semibold text-amber-200 text-left flex justify-between items-center"><span>🔒 Rul3tt3 (Jagger)</span><span class="text-[10px] text-slate-400">Copy</span></button>
+              <button type="button" data-copy-link="satsuki" class="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-violet-500/30 text-xs font-semibold text-violet-200 text-left flex justify-between items-center"><span>🔒 Suisei Satsuki (Kiko)</span><span class="text-[10px] text-slate-400">Copy</span></button>
+              <button type="button" data-copy-link="buck" class="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-emerald-500/30 text-xs font-semibold text-emerald-200 text-left flex justify-between items-center"><span>🔒 Buck McWagon (Kyle)</span><span class="text-[10px] text-slate-400">Copy</span></button>
+              <button type="button" data-copy-link="" class="py-2 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 text-left flex justify-between items-center sm:col-span-2"><span>👑 GM Master Link (Unlocked — All Sheets &amp; Turn Controls)</span><span class="text-[10px] text-slate-400">Copy</span></button>
             </div>
           </div>
-        ` : '';
+        `;
 
         body.innerHTML = `
           <div class="flex items-center justify-between mb-3">
@@ -557,22 +896,22 @@
               <h2 class="text-base font-bold text-white">Live Multiplayer Sync (Firebase)</h2>
               <p class="text-xs text-slate-400">Sync rolls, Energy, Injury, and Strain Charges across all 5 screens in real time.</p>
             </div>
-            <button id="btn-close-sync" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold">✕</button>
+            <button type="button" id="btn-close-sync" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold">✕</button>
           </div>
 
           <div class="flex flex-col gap-3">
             <div>
               <label for="input-db-url" class="block text-xs font-semibold text-slate-300 mb-1">Firebase Realtime Database URL</label>
-              <input id="input-db-url" type="url" value="${syncConfig.dbUrl}" placeholder="https://your-project-default-rtdb.firebaseio.com" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-400" />
+              <input id="input-db-url" type="url" value="${safeDbUrl}" placeholder="https://your-project-default-rtdb.firebaseio.com" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-400" />
             </div>
             <div>
               <label for="input-room-code" class="block text-xs font-semibold text-slate-300 mb-1">Campaign Room Code</label>
-              <input id="input-room-code" type="text" value="${syncConfig.roomCode}" placeholder="EVC-BRONZE" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-cyan-400" />
+              <input id="input-room-code" type="text" value="${safeRoom}" placeholder="EVC-BRONZE" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-cyan-400" />
             </div>
-            ${syncConfig.lastError ? `<div class="p-2 rounded-lg bg-rose-950/70 border border-rose-500/50 text-xs text-rose-200">Sync Error: ${syncConfig.lastError}</div>` : ''}
+            ${safeErr ? `<div class="p-2 rounded-lg bg-rose-950/70 border border-rose-500/50 text-xs text-rose-200">Sync Error: ${safeErr}</div>` : ''}
             <div class="flex flex-wrap gap-2">
-              <button id="btn-connect-sync" class="flex-1 py-2 px-3 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition">${syncConfig.connected ? 'Reconnect Room' : 'Connect Live Room'}</button>
-              ${syncConfig.connected ? '<button id="btn-push-sync" class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-emerald-300">Push Local State</button><button id="btn-disconnect-sync" class="py-2 px-3 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-500/50 text-xs font-bold text-rose-200">Disconnect</button>' : ''}
+              <button type="button" id="btn-connect-sync" class="flex-1 py-2 px-3 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition">${syncConfig.connected ? 'Reconnect Room' : 'Connect Live Room'}</button>
+              ${syncConfig.connected ? '<button type="button" id="btn-push-sync" class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-emerald-300">Push Local State</button><button type="button" id="btn-disconnect-sync" class="py-2 px-3 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-500/50 text-xs font-bold text-rose-200">Disconnect</button>' : ''}
             </div>
           </div>
 
@@ -627,10 +966,14 @@
         return Math.max(1, charDef.baseAttack - penalty + wendigoBonus + state.customMod);
       }
 
+      function rollDie(sides) {
+        return Math.floor(Math.random() * sides) + 1;
+      }
+
       function rollD6(count) {
         const results = [];
         for (let i = 0; i < count; i++) {
-          results.push(Math.floor(Math.random() * 6) + 1);
+          results.push(rollDie(6));
         }
         return results;
       }
@@ -641,7 +984,7 @@
         return val >= 4;
       }
 
-      function executePoolRoll(label, diceCount, modeOverride = null) {
+      function executePoolRoll(label, diceCount, modeOverride = null, extraNote = '') {
         const charDef = CHARACTERS[state.activeChar];
         const mode = modeOverride || state.rollMode;
         const count = Math.max(1, diceCount);
@@ -651,6 +994,7 @@
         const critFail = wins === 0;
 
         state.lastRoll = {
+          id: Date.now() + Math.random(),
           type: 'pool',
           label,
           actor: charDef.name,
@@ -662,14 +1006,485 @@
         };
 
         const modeTag = mode === 'advantage' ? ' [ADV 3–6]' : mode === 'disadvantage' ? ' [DIS 5–6]' : '';
+        const noteSuffix = extraNote ? ` ${extraNote}` : '';
         addLog(
           charDef.name,
-          `${label} (${count}d6${modeTag}): [${dice.join(', ')}] → ${wins} Win${wins === 1 ? '' : 's'}${critFail ? ' (CRITICAL FAIL!)' : ''}`,
+          `${label} (${count}d6${modeTag}): [${dice.join(', ')}] → ${wins} Win${wins === 1 ? '' : 's'}${critFail ? ' (CRITICAL FAIL!)' : ''}${noteSuffix}`,
           critFail ? 'danger' : wins >= 4 ? 'success' : 'neutral'
         );
         saveState();
         syncLastRoll();
         render();
+      }
+
+      // Generic / Polyhedral Custom Dice Helpers
+      function getGenericDiceGroups() {
+        const groups = [];
+        STANDARD_DICE.forEach(sides => {
+          const cnt = parseInt(genericDiceState.counts[sides], 10) || 0;
+          if (cnt > 0) groups.push({ count: cnt, sides });
+        });
+        genericDiceState.customDice.forEach(cd => {
+          if (cd.count > 0 && cd.sides >= 2) {
+            groups.push({ count: cd.count, sides: cd.sides, isCustom: true });
+          }
+        });
+        return groups;
+      }
+
+      function formatGenericFormula() {
+        const groups = getGenericDiceGroups();
+        const parts = groups.map(g => `${g.count}d${g.sides}`);
+        const mod = parseInt(genericDiceState.modifier, 10) || 0;
+        if (parts.length === 0) {
+          return mod !== 0 ? `${mod >= 0 ? '+' : ''}${mod}` : '0d6';
+        }
+        let expr = parts.join(' + ');
+        if (mod > 0) expr += ` + ${mod}`;
+        else if (mod < 0) expr += ` - ${Math.abs(mod)}`;
+        return expr;
+      }
+
+      function applyFormulaToGenericState(raw) {
+        const cleaned = String(raw || '').replace(/\s+/g, '');
+        if (!cleaned) return false;
+        const tokenRegex = /([+-]?)(\d*d\d+|\d+)/gi;
+        const matches = [];
+        let m;
+        let consumed = '';
+        while ((m = tokenRegex.exec(cleaned)) !== null) {
+          matches.push(m);
+          consumed += m[0];
+        }
+        if (!matches.length || consumed.length !== cleaned.length) return false;
+
+        const nextCounts = { 4: 0, 6: 0, 8: 0, 10: 0, 12: 0, 20: 0, 100: 0 };
+        const nextCustom = [];
+        let nextMod = 0;
+        let totalDice = 0;
+
+        for (const match of matches) {
+          const sign = match[1] === '-' ? -1 : 1;
+          const body = match[2].toLowerCase();
+          if (body.includes('d')) {
+            if (sign < 0) return false; // negative dice count unsupported
+            const [cStr, sStr] = body.split('d');
+            const count = cStr === '' ? 1 : parseInt(cStr, 10);
+            const sides = parseInt(sStr, 10);
+            if (!count || count < 1 || count > 100 || !sides || sides < 2 || sides > 1000) return false;
+            totalDice += count;
+            if (totalDice > 100) return false;
+            if (Object.prototype.hasOwnProperty.call(nextCounts, sides)) {
+              nextCounts[sides] += count;
+            } else {
+              const existing = nextCustom.find(x => x.sides === sides);
+              if (existing) existing.count += count;
+              else nextCustom.push({ sides, count });
+            }
+          } else {
+            nextMod += sign * parseInt(body, 10);
+          }
+        }
+
+        if (totalDice === 0) return false;
+        genericDiceState.counts = nextCounts;
+        genericDiceState.customDice = nextCustom;
+        genericDiceState.modifier = Math.max(-999, Math.min(999, nextMod));
+        return true;
+      }
+
+      function getGenericActorName() {
+        if (lockedChar && CHARACTERS[lockedChar]) {
+          return CHARACTERS[lockedChar].name;
+        }
+        const mode = genericDiceState.actorMode;
+        if (mode === 'active') return CHARACTERS[state.activeChar].name;
+        if (CHARACTERS[mode]) return CHARACTERS[mode].name;
+        const custom = (genericDiceState.customActorName || '').trim();
+        return custom || 'GM';
+      }
+
+      function syncFormulaInputBeforeStepper() {
+        const formulaInput = document.getElementById('input-dice-formula');
+        if (!formulaInput) return true;
+        const raw = formulaInput.value.trim();
+        const stripped = raw.replace(/[+-]\s*$/, '').trim();
+        if (!stripped) {
+          STANDARD_DICE.forEach(s => { genericDiceState.counts[s] = 0; });
+          genericDiceState.customDice = [];
+          genericDiceState.modifier = 0;
+          genericDiceState.rawFormulaOverride = null;
+          return true;
+        }
+        if (stripped === formatGenericFormula()) {
+          genericDiceState.rawFormulaOverride = null;
+          return true;
+        }
+        if (applyFormulaToGenericState(stripped)) {
+          genericDiceState.rawFormulaOverride = null;
+          return true;
+        }
+        showToast('Finish or clear your custom formula text before using +/- steppers.', 'warn');
+        return false;
+      }
+
+      function updateDiceModalFromLiveFormulaInput(rawVal) {
+        const stripped = String(rawVal || '').trim().replace(/[+-]\s*$/, '').trim();
+        if (!stripped) {
+          STANDARD_DICE.forEach(s => { genericDiceState.counts[s] = 0; });
+          genericDiceState.customDice = [];
+          genericDiceState.modifier = 0;
+          genericDiceState.rawFormulaOverride = rawVal;
+        } else if (applyFormulaToGenericState(stripped)) {
+          genericDiceState.rawFormulaOverride = rawVal;
+        } else {
+          genericDiceState.rawFormulaOverride = rawVal;
+        }
+        const rollBtn = document.getElementById('btn-gd-roll');
+        if (rollBtn) {
+          const preview = String(rawVal || '').trim();
+          rollBtn.textContent = preview ? `Roll ${preview}` : 'Roll Dice';
+        }
+        STANDARD_DICE.forEach(sides => {
+          const btn = document.querySelector(`#dice-modal-body [data-gd-add="${sides}"]`);
+          if (!btn) return;
+          const cnt = genericDiceState.counts[sides] || 0;
+          const spans = btn.querySelectorAll('span');
+          if (spans[1]) {
+            spans[1].textContent = cnt > 0 ? `${cnt}x` : 'tap +1';
+            spans[1].className = `text-[10px] font-mono ${cnt > 0 ? 'text-emerald-300 font-bold' : 'text-slate-500'}`;
+          }
+        });
+      }
+
+      function executeGenericRoll() {
+        const formulaInput = document.getElementById('input-dice-formula');
+        if (formulaInput) {
+          const typed = formulaInput.value.trim();
+          if (!typed) {
+            showToast('Enter or select at least 1 die to roll!', 'warn');
+            return;
+          }
+          if (typed !== formatGenericFormula()) {
+            if (!applyFormulaToGenericState(typed)) {
+              showToast('Invalid dice formula — try expressions like 2d8 + 1d6 + 3 or 1d20.', 'warn');
+              return;
+            }
+          }
+          genericDiceState.rawFormulaOverride = null;
+        }
+
+        const groups = getGenericDiceGroups();
+        const totalDice = groups.reduce((acc, g) => acc + g.count, 0);
+        if (totalDice <= 0) {
+          showToast('Select at least 1 die to roll!', 'warn');
+          return;
+        }
+        if (totalDice > 100) {
+          showToast('Max 100 dice per roll — lower the dice count first.', 'warn');
+          return;
+        }
+
+        const mod = parseInt(genericDiceState.modifier, 10) || 0;
+        const actor = getGenericActorName();
+        const formula = formatGenericFormula();
+        const cleanLabel = (genericDiceState.label || '').trim();
+        const displayLabel = cleanLabel ? `${cleanLabel} (${formula})` : `Custom Roll (${formula})`;
+        const evalMode = genericDiceState.evalMode;
+
+        const rolledDice = [];
+        groups.forEach(g => {
+          for (let i = 0; i < g.count; i++) {
+            rolledDice.push({ sides: g.sides, value: rollDie(g.sides) });
+          }
+        });
+
+        const rawSum = rolledDice.reduce((acc, d) => acc + d.value, 0);
+        const total = rawSum + mod;
+        const winMode = evalMode === 'wins_adv' ? 'advantage' : evalMode === 'wins_dis' ? 'disadvantage' : 'normal';
+        const isWinEval = evalMode.startsWith('wins_');
+        const wins = rolledDice.filter(d => isWin(d.value, winMode)).length;
+        const allD6 = rolledDice.every(d => d.sides === 6);
+        const maxCrits = rolledDice.filter(d => d.value === d.sides).length;
+        const natOnes = rolledDice.filter(d => d.value === 1).length;
+
+        state.lastRoll = {
+          id: Date.now() + Math.random(),
+          type: 'custom',
+          label: displayLabel,
+          formula,
+          actor,
+          rolledDice,
+          modifier: mod,
+          rawSum,
+          total,
+          evalMode,
+          winMode,
+          wins,
+          allD6,
+          maxCrits,
+          natOnes
+        };
+
+        const breakdown = groups.map(g => {
+          const vals = rolledDice.filter(d => d.sides === g.sides).map(d => d.value);
+          return `${g.count}d${g.sides}[${vals.join(', ')}]`;
+        }).join(' + ');
+        const modText = mod > 0 ? ` + ${mod}` : mod < 0 ? ` - ${Math.abs(mod)}` : '';
+
+        if (isWinEval) {
+          const tag = winMode === 'advantage' ? ' [ADV 3+]' : winMode === 'disadvantage' ? ' [DIS 5+]' : ' [4+ Wins]';
+          addLog(
+            actor,
+            `${cleanLabel || 'Custom Pool'}${tag}: ${breakdown} → ${wins} Win${wins === 1 ? '' : 's'} (Sum: ${total})`,
+            wins === 0 ? 'danger' : wins >= 4 ? 'success' : 'info'
+          );
+        } else {
+          const d6Hint = allD6 && mod === 0 && rolledDice.length >= 2 ? ` (${wins} Win${wins === 1 ? '' : 's'} on 4–6)` : '';
+          addLog(
+            actor,
+            `${cleanLabel || 'Custom Dice'}: ${breakdown}${modText} → Total ${total}${d6Hint}`,
+            maxCrits > 0 && natOnes === 0 ? 'success' : 'info'
+          );
+        }
+
+        saveState();
+        syncLastRoll();
+        render();
+        if (diceModalOpen) renderDiceModal(true);
+      }
+
+      function buildCustomRollResultCard(r, animate = false) {
+        const animClass = animate ? 'animate-pop' : '';
+        const isWinEval = r.evalMode && r.evalMode.startsWith('wins_');
+        const diceList = Array.isArray(r.rolledDice) ? r.rolledDice : [];
+
+        const diceTiles = diceList.map(d => {
+          const sides = Number(d.sides) || 6;
+          const val = Number(d.value) || 1;
+          let style = 'bg-slate-900 border-slate-700 text-slate-200';
+          if (isWinEval) {
+            const w = isWin(val, r.winMode || 'normal');
+            if (val === sides) style = 'bg-emerald-500/25 border-amber-400 text-amber-200 shadow-sm shadow-amber-400/30';
+            else if (w) style = 'bg-emerald-500/20 border-emerald-400 text-emerald-200';
+            else style = 'bg-slate-900 border-slate-700 text-slate-500';
+          } else {
+            if (val === sides) style = 'bg-amber-500/25 border-amber-400 text-amber-200 shadow-sm shadow-amber-400/30';
+            else if (val === 1) style = 'bg-rose-950/80 border-rose-500/60 text-rose-300';
+            else style = 'bg-indigo-500/15 border-indigo-400/40 text-indigo-100';
+          }
+          return `
+            <div class="die-tile ${animClass} px-2 py-1 min-w-[2.4rem] h-10 rounded-lg flex flex-col items-center justify-center font-mono border ${style}">
+              <span class="text-[8px] uppercase leading-none opacity-70">d${sides}</span>
+              <span class="text-sm font-black leading-tight">${val}</span>
+            </div>
+          `;
+        }).join('');
+
+        const headlineRight = isWinEval
+          ? `<span class="text-lg font-black font-mono ${r.wins === 0 ? 'text-rose-400' : 'text-emerald-400'}">${Number(r.wins) || 0} WIN${r.wins === 1 ? '' : 'S'}</span>`
+          : `<span class="text-lg font-black font-mono text-indigo-300">TOTAL ${Number(r.total) || 0}</span>`;
+
+        const modVal = Number(r.modifier) || 0;
+        const subRight = isWinEval
+          ? `Sum: ${Number(r.total) || 0}`
+          : modVal !== 0
+          ? `Dice ${Number(r.rawSum) || 0} ${modVal > 0 ? '+' : '-'} ${Math.abs(modVal)}`
+          : r.allD6 && diceList.length >= 2
+          ? `${Number(r.wins) || 0} Win${r.wins === 1 ? '' : 's'} (4–6)`
+          : `${diceList.length} die${diceList.length === 1 ? '' : 's'}`;
+
+        return `
+          <div class="rounded-xl bg-slate-950/90 border border-indigo-500/40 p-3">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-[11px] font-bold text-indigo-200 truncate">${escapeHtml(r.label)}</span>
+              ${headlineRight}
+            </div>
+            <div class="flex flex-wrap gap-1.5 mb-2">${diceTiles}</div>
+            <div class="text-[11px] text-slate-400 flex items-center justify-between">
+              <span>${escapeHtml(r.actor)}</span>
+              <span>${escapeHtml(subRight)}</span>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderDiceModalResultOnly() {
+        const slot = document.getElementById('dice-modal-result-slot');
+        if (!slot) return;
+        if (state.lastRoll && state.lastRoll.type === 'custom') {
+          slot.innerHTML = buildCustomRollResultCard(state.lastRoll, true);
+        }
+      }
+
+      function renderDiceModal(animateResult = false) {
+        const modal = document.getElementById('dice-modal');
+        const body = document.getElementById('dice-modal-body');
+        if (!modal || !body) return;
+        if (!diceModalOpen) {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          return;
+        }
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        const formula = genericDiceState.rawFormulaOverride !== null
+          ? genericDiceState.rawFormulaOverride
+          : formatGenericFormula();
+        const groups = getGenericDiceGroups();
+        const totalDice = groups.reduce((acc, g) => acc + g.count, 0);
+
+        const dieCardsHtml = STANDARD_DICE.map(sides => {
+          const count = genericDiceState.counts[sides] || 0;
+          const active = count > 0;
+          return `
+            <div class="rounded-xl p-2 border transition flex flex-col items-center gap-1.5 ${
+              active ? 'bg-indigo-500/20 border-indigo-400/70 shadow-sm shadow-indigo-500/20' : 'bg-slate-900/90 border-slate-800'
+            }">
+              <button type="button" data-gd-add="${sides}" class="w-full py-1.5 rounded-lg bg-slate-950/70 hover:bg-indigo-500/25 border border-slate-800 hover:border-indigo-400/50 transition flex flex-col items-center">
+                <span class="text-xs font-black font-mono ${active ? 'text-indigo-200' : 'text-slate-300'}">d${sides}</span>
+                <span class="text-[10px] font-mono ${active ? 'text-emerald-300 font-bold' : 'text-slate-500'}">${count > 0 ? `${count}x` : 'tap +1'}</span>
+              </button>
+              <div class="flex items-center gap-1 w-full">
+                <button type="button" data-gd-dec="${sides}" class="flex-1 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">-</button>
+                <button type="button" data-gd-inc="${sides}" class="flex-1 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">+</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        const customChipsHtml = genericDiceState.customDice.length
+          ? `<div class="flex flex-wrap gap-1.5 mt-2">` + genericDiceState.customDice.map((cd, idx) => `
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/20 border border-indigo-400/50 text-xs font-mono font-bold text-indigo-200">
+                ${cd.count}d${cd.sides}
+                <button type="button" data-gd-rem-custom="${idx}" class="text-rose-300 hover:text-white ml-0.5" title="Remove">✕</button>
+              </span>
+            `).join('') + `</div>`
+          : '';
+
+        const actorOptions = [
+          { id: 'active', label: `Active (${CHARACTERS[state.activeChar].name})` },
+          { id: 'vex', label: 'Vex' },
+          { id: 'rul3tt3', label: 'Rul3tt3' },
+          { id: 'satsuki', label: 'Satsuki' },
+          { id: 'buck', label: 'Buck' },
+          { id: 'custom', label: 'GM / Custom' }
+        ];
+        const actorPills = actorOptions.map(opt => `
+          <button type="button" data-gd-actor="${opt.id}" class="px-2.5 py-1 rounded-md text-[11px] font-semibold border transition ${
+            genericDiceState.actorMode === opt.id
+              ? 'bg-indigo-500/25 border-indigo-400 text-indigo-100'
+              : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+          }">${escapeHtml(opt.label)}</button>
+        `).join('');
+
+        const evalModes = [
+          { id: 'sum', label: 'Sum Total' },
+          { id: 'wins_normal', label: 'Wins (4+)' },
+          { id: 'wins_adv', label: 'Adv Wins (3+)' },
+          { id: 'wins_dis', label: 'Dis Wins (5+)' }
+        ];
+        const evalPills = evalModes.map(m => `
+          <button type="button" data-gd-eval="${m.id}" class="py-1.5 px-2 rounded-md text-[11px] font-bold transition ${
+            genericDiceState.evalMode === m.id
+              ? 'bg-indigo-600 text-white shadow'
+              : 'text-slate-400 hover:text-slate-200'
+          }">${m.label}</button>
+        `).join('');
+
+        const modalResult = state.lastRoll && state.lastRoll.type === 'custom'
+          ? buildCustomRollResultCard(state.lastRoll, animateResult)
+          : `<div class="rounded-lg bg-slate-950/60 border border-slate-800 p-3 text-center text-xs text-slate-500">Build any dice pool above or type a formula (like <code class="text-indigo-300">2d8 + 1d6 + 3</code>) and hit Roll. Syncs live to all connected players!</div>`;
+
+        const actorSectionHtml = (lockedChar && CHARACTERS[lockedChar])
+          ? `
+            <div class="flex flex-col gap-2">
+              <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs">
+                <span class="text-slate-400">Rolling as:</span>
+                <span class="font-bold text-indigo-200">🔒 ${escapeHtml(CHARACTERS[lockedChar].name)}</span>
+              </div>
+              <input id="input-dice-label" type="text" maxlength="48" value="${escapeHtml(genericDiceState.label)}" placeholder="Optional Roll Note (e.g. Perception, Loot, Skill Check)" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-400" />
+            </div>
+          `
+          : `
+            <div class="flex flex-col gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">${actorPills}</div>
+              <div class="grid grid-cols-1 ${genericDiceState.actorMode === 'custom' ? 'sm:grid-cols-2' : ''} gap-2">
+                ${genericDiceState.actorMode === 'custom' ? `
+                  <input id="input-dice-actor" type="text" maxlength="32" value="${escapeHtml(genericDiceState.customActorName)}" placeholder="Roller Name (e.g. GM, Boss)" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-400" />
+                ` : ''}
+                <input id="input-dice-label" type="text" maxlength="48" value="${escapeHtml(genericDiceState.label)}" placeholder="Optional Roll Note (e.g. Perception, Loot, Enemy Attack)" class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-400" />
+              </div>
+            </div>
+          `;
+
+        body.innerHTML = `
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-base font-bold text-white flex items-center gap-2"><span>🎲</span><span>Custom &amp; Polyhedral Dice Roller</span></h2>
+              <p class="text-xs text-slate-400">Roll any amount of any dice — broadcasts live to your connected room.</p>
+            </div>
+            <button type="button" id="btn-close-dice" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold">✕</button>
+          </div>
+
+          <div class="flex flex-col gap-3.5">
+            ${actorSectionHtml}
+
+            <!-- Standard Polyhedral Dice Picker -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-300">Tap Dice to Build Pool</span>
+                <button type="button" id="btn-gd-clear" class="text-[11px] font-semibold text-slate-400 hover:text-rose-300">Clear Pool</button>
+              </div>
+              <div class="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                ${dieCardsHtml}
+              </div>
+              ${customChipsHtml}
+            </div>
+
+            <!-- Arbitrary Custom Die (dX) + Flat Modifier -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div class="rounded-xl bg-slate-900/80 border border-slate-800 p-2.5 flex items-center justify-between gap-1.5">
+                <span class="text-[11px] font-semibold text-slate-300 shrink-0">Any Die:</span>
+                <div class="flex items-center gap-1">
+                  <input id="input-gd-custom-qty" type="number" min="1" max="100" value="${genericDiceState.newCustomCount}" class="w-12 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-xs font-mono text-center text-white focus:outline-none focus:border-indigo-400" />
+                  <span class="text-xs font-mono font-bold text-slate-400">d</span>
+                  <input id="input-gd-custom-sides" type="number" min="2" max="1000" value="${genericDiceState.newCustomSides}" class="w-14 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-xs font-mono text-center text-white focus:outline-none focus:border-indigo-400" />
+                  <button type="button" id="btn-gd-add-custom" class="px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/50 text-[11px] font-bold text-indigo-200">+Add</button>
+                </div>
+              </div>
+
+              <div class="rounded-xl bg-slate-900/80 border border-slate-800 p-2.5 flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-slate-300">Flat Modifier:</span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" id="btn-gd-mod-minus" class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">-</button>
+                  <span class="text-xs font-mono font-bold w-10 text-center ${genericDiceState.modifier > 0 ? 'text-emerald-300' : genericDiceState.modifier < 0 ? 'text-rose-300' : 'text-slate-300'}">${genericDiceState.modifier >= 0 ? '+' : ''}${genericDiceState.modifier}</span>
+                  <button type="button" id="btn-gd-mod-plus" class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">+</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scoring Mode (Sum vs Cosmic Blaze Wins) -->
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Scoring Mode</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                ${evalPills}
+              </div>
+            </div>
+
+            <!-- Direct Formula Input & Roll Button -->
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="input-dice-formula" type="text" value="${escapeHtml(formula)}" placeholder="e.g. 2d8 + 1d6 + 3" aria-label="Dice Formula" class="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono font-bold text-indigo-200 focus:outline-none focus:border-indigo-400" />
+              <button type="button" id="btn-gd-roll" class="py-2.5 px-5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs sm:text-sm font-black tracking-wide shadow-lg shadow-indigo-600/30 transition">
+                Roll ${(String(formula || '').trim() && (totalDice > 0 || genericDiceState.rawFormulaOverride !== null)) ? escapeHtml(String(formula).trim()) : 'Dice'}
+              </button>
+            </div>
+
+            <!-- Live Result Slot -->
+            <div id="dice-modal-result-slot">${modalResult}</div>
+          </div>
+        `;
       }
 
       function executeTripleSixes(freeStored = false) {
@@ -710,6 +1525,7 @@
         }
 
         state.lastRoll = {
+          id: Date.now() + Math.random(),
           type: 'triple6',
           label: freeStored ? "Stored 6-6-6 Triple Sixes (FREE)" : "Triple Sixes (Triple 6'$)",
           actor: charDef.name,
@@ -733,11 +1549,14 @@
         const fallouts = dice.filter(d => d <= 2).length;
         cs.strain += fallouts;
 
-        if (charDef.id === 'satsuki' && fallouts > 0) {
+        let quirkNote = '';
+        if (charDef.id === 'satsuki' && fallouts > 0 && !cs.bookQuirk) {
           cs.bookQuirk = true;
+          quirkNote = ' (The Book Writes Back activated!)';
         }
 
         state.lastRoll = {
+          id: Date.now() + Math.random(),
           type: 'strain',
           label: `Strain Push (${numDice} Red d6)`,
           actor: charDef.name,
@@ -747,8 +1566,8 @@
         };
 
         if (fallouts > 0) {
-          addLog(charDef.name, `Pushed ${numDice} Strain [${dice.join(', ')}] → ${fallouts} FALLOUT (1–2)! Now at ${cs.strain} Strain Charge${cs.strain === 1 ? '' : 's'}.`, 'danger');
-          showToast(`Strain Fallout! +${fallouts} Strain Charge${fallouts === 1 ? '' : 's'}.`, 'danger');
+          addLog(charDef.name, `Pushed ${numDice} Strain [${dice.join(', ')}] → ${fallouts} FALLOUT (1–2)! Now at ${cs.strain} Strain Charge${cs.strain === 1 ? '' : 's'}.${quirkNote}`, 'danger');
+          showToast(`Strain Fallout! +${fallouts} Strain Charge${fallouts === 1 ? '' : 's'}.${quirkNote}`, 'danger');
         } else {
           addLog(charDef.name, `Pushed ${numDice} Strain [${dice.join(', ')}] → Clean! (0 Fallout)`, 'success');
           showToast('Clean Strain push — 0 Fallout!', 'success');
@@ -770,8 +1589,10 @@
         const dice = rollD6(count);
         const extraInjury = dice.filter(d => d >= 4).length;
         cs.strain = 0;
+        cs.collateralStrain = 0;
 
         state.lastRoll = {
+          id: Date.now() + Math.random(),
           type: 'detonate',
           label: `Strain Detonation (${count}d6)`,
           actor: charDef.name,
@@ -799,10 +1620,12 @@
           showToast(`Need ${amount} Energy (short by ${short}). Push with ${short} Strain die to cover!`, 'warn');
           return false;
         }
+        const hadBook = cs.bookQuirk;
         cs.energy -= amount;
         cs.energySpentThisTurn += amount;
-        if (charId === 'satsuki' && cs.energySpentThisTurn >= 3) {
+        if (charId === 'satsuki' && cs.energySpentThisTurn >= 3 && !hadBook) {
           cs.bookQuirk = true;
+          showToast('The Book Writes Back triggered (3+ Energy spent this turn)!', 'info');
         }
         if (logSpend) {
           addLog(charDef.name, `Spent ${amount} Energy on ${reason} (${cs.energy}/${cs.maxEnergy} left).`, 'info');
@@ -826,10 +1649,13 @@
         if (charId === 'rul3tt3') {
           cs.stored666 = true;
           state.rollMode = 'advantage';
-          addLog(charDef.name, `ULTIMATE: The House Always Wins! Max Energy drops to ${cs.maxEnergy}. Allies set to Advantage (3–6 = Win) & Free 6-6-6 Stored!`, 'success');
+          state.houseWinsAt = Date.now();
+          state.houseWinsActive = true;
+          lastHouseWinsSeen = state.houseWinsAt;
+          addLog(charDef.name, `ULTIMATE: The House Always Wins! Max Energy drops to ${cs.maxEnergy}. Allies set to Advantage (3–6 = Win), Enemies suffer Disadvantage (5–6 = Win) & Free 6-6-6 Stored!`, 'success');
           showToast('The House Always Wins! Advantage active & Free 6-6-6 stored.', 'success');
           syncChar('rul3tt3');
-          syncRollMode();
+          syncHouseWins();
         } else if (charId === 'buck') {
           Object.keys(state.chars).forEach(k => {
             const c = state.chars[k];
@@ -843,10 +1669,10 @@
           return;
         } else if (charId === 'satsuki') {
           cs.bookQuirk = true;
-          addLog(charDef.name, `ULTIMATE: Open the Seventh Page! Max Energy drops to ${cs.maxEnergy}. The Book Writes Back active!`, 'success');
-          showToast('Open the Seventh Page! Rolling 9d6 Voidgazer Zone.', 'success');
+          addLog(charDef.name, `ULTIMATE: Communion with the Demiurge! Max Energy drops to ${cs.maxEnergy}. The Book Writes Back active!`, 'success');
+          showToast('Communion with the Demiurge! Rolling 9d6 Voidgazer Zone.', 'success');
           syncChar('satsuki');
-          executePoolRoll('Open the Seventh Page (9d6)', 9);
+          executePoolRoll('Communion with the Demiurge (9d6)', 9);
           return;
         } else if (charId === 'vex') {
           addLog(charDef.name, `ULTIMATE: Kill-Box Prism! Max Energy drops to ${cs.maxEnergy}.`, 'success');
@@ -857,6 +1683,683 @@
         }
         saveState();
         render();
+      }
+
+      // Ally Target Picker for Support Abilities
+      const SUPPORT_ABILITIES = {
+        field_triage_1: {
+          title: 'Field Triage',
+          tiers: [
+            { cost: 1, label: '1 Energy (-2d6 Injury Penalty)' },
+            { cost: 2, label: '2 Energy (-4d6 Injury Penalty)' }
+          ],
+          wendigoStaffTax: true,
+          allowSelf: true,
+          requiresPoolEnergy: false,
+          hint: 'Clears -2d6 per Energy of active Injury penalties on the chosen squadmate.'
+        },
+        botanical_purge: {
+          title: 'Botanical Purge',
+          tiers: [{ cost: 1, label: '1 Energy' }],
+          wendigoStaffTax: true,
+          allowSelf: true,
+          requiresPoolEnergy: false,
+          hint: 'Clears non-collateral Strain Charges & cures physical debuffs (prone, staggered, pinned, poison).'
+        },
+        muscle_overcharge_1: {
+          title: 'Muscle Overcharge',
+          tiers: [
+            { cost: 1, label: '1 Energy (+1d6 Physical Rolls)' },
+            { cost: 2, label: '2 Energy (+2d6 & +1 Temp Buffer)' }
+          ],
+          wendigoStaffTax: false,
+          allowSelf: true,
+          requiresPoolEnergy: false,
+          hint: 'Full-round physical attack & defense boost on self or an ally.'
+        },
+        prune_1: {
+          title: 'Prune Timeline (Cleanse)',
+          tiers: [{ cost: 1, label: '1 Energy' }],
+          wendigoStaffTax: false,
+          allowSelf: true,
+          requiresPoolEnergy: false,
+          hint: 'Clears all non-collateral Strain Charges on the chosen ally (Devil\'s Loan collateral is preserved).'
+        },
+        prune_2: {
+          title: 'Prune Timeline (Cleanse + Reroll)',
+          tiers: [{ cost: 2, label: '2 Energy' }],
+          wendigoStaffTax: false,
+          allowSelf: true,
+          requiresPoolEnergy: false,
+          hint: 'Clears all non-collateral Strain Charges AND grants 1 failed-die reroll on their next check.'
+        },
+        energy_transfer: {
+          title: 'Energy Transfer',
+          tiers: [
+            { cost: 1, label: 'Channel 1 Energy' },
+            { cost: 2, label: 'Channel 2 Energy' }
+          ],
+          wendigoStaffTax: false,
+          allowSelf: false,
+          requiresPoolEnergy: true,
+          hint: 'Transfers 1–2 Energy directly from your Energy pool to an adjacent ally.'
+        }
+      };
+
+      function openTargetPicker(casterId, abilityKey) {
+        const meta = SUPPORT_ABILITIES[abilityKey];
+        if (!meta) return;
+        targetModalState.open = true;
+        targetModalState.casterId = casterId;
+        targetModalState.abilityKey = abilityKey;
+        targetModalState.tierCost = meta.tiers[0].cost;
+        targetModalState.wendigoPay = 'energy';
+        renderTargetModal();
+      }
+
+      function renderTargetModal() {
+        const modal = document.getElementById('target-modal');
+        const body = document.getElementById('target-modal-body');
+        if (!modal || !body) return;
+        if (!targetModalState.open) {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          return;
+        }
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        const casterId = targetModalState.casterId;
+        const casterDef = CHARACTERS[casterId];
+        const casterCs = state.chars[casterId];
+        const meta = SUPPORT_ABILITIES[targetModalState.abilityKey];
+        if (!casterDef || !casterCs || !meta) return;
+
+        const hasWendigoTax = Boolean(meta.wendigoStaffTax && casterId === 'buck' && casterCs.wendigoFlare);
+        const wendigoExtraE = (hasWendigoTax && targetModalState.wendigoPay === 'energy') ? 1 : 0;
+        const wendigoExtraS = (hasWendigoTax && targetModalState.wendigoPay === 'strain') ? 1 : 0;
+        const totalEnergyNeeded = targetModalState.tierCost + wendigoExtraE;
+        const energyShort = Math.max(0, totalEnergyNeeded - casterCs.energy);
+
+        const tierSelectorHtml = meta.tiers.length > 1 ? `
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Energy Tier</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${meta.tiers.map(t => `
+                <button type="button" data-tp-tier="${t.cost}" class="py-1.5 px-2.5 rounded-lg text-xs font-bold border transition ${
+                  targetModalState.tierCost === t.cost
+                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }">${escapeHtml(t.label)}</button>
+              `).join('')}
+            </div>
+          </div>
+        ` : '';
+
+        const wendigoTaxHtml = hasWendigoTax ? `
+          <div class="rounded-xl bg-rose-950/40 border border-rose-500/40 p-2.5">
+            <div class="text-[11px] font-bold text-rose-200 mb-1.5">Wendigo's Hunger Active (+1 Staff/Medical Tax)</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" data-tp-wendigo="energy" class="py-1 px-2 rounded-md text-[11px] font-bold border transition ${
+                targetModalState.wendigoPay === 'energy'
+                  ? 'bg-rose-600/35 border-rose-400 text-white'
+                  : 'bg-slate-900 border-slate-800 text-slate-400'
+              }">Pay +1 Energy</button>
+              <button type="button" data-tp-wendigo="strain" class="py-1 px-2 rounded-md text-[11px] font-bold border transition ${
+                targetModalState.wendigoPay === 'strain'
+                  ? 'bg-rose-600/35 border-rose-400 text-white'
+                  : 'bg-slate-900 border-slate-800 text-slate-400'
+              }">Pay +1 Strain Charge</button>
+            </div>
+          </div>
+        ` : '';
+
+        let costBanner = '';
+        if (meta.requiresPoolEnergy && energyShort > 0) {
+          costBanner = `<div class="rounded-lg bg-rose-950/70 border border-rose-500/50 p-2 text-[11px] text-rose-200">Not enough Energy in ${escapeHtml(casterDef.name)}'s pool (${casterCs.energy}E available, need ${totalEnergyNeeded}E to transfer).</div>`;
+        } else if (energyShort > 0) {
+          costBanner = `<div class="rounded-lg bg-amber-950/60 border border-amber-500/50 p-2 text-[11px] text-amber-200"><strong>Cost:</strong> ${casterCs.energy}E + <strong>${energyShort} Red Strain Push d6</strong>${wendigoExtraS ? ' + 1 Strain Charge' : ''} (rolls Fallout on 1–2 automatically).</div>`;
+        } else {
+          costBanner = `<div class="rounded-lg bg-slate-900/90 border border-slate-800 p-2 text-[11px] text-slate-300"><strong>Caster Cost (${escapeHtml(casterDef.name)}):</strong> ${totalEnergyNeeded} Energy${wendigoExtraS ? ' + 1 Strain Charge' : ''} (${casterCs.energy}/${casterCs.maxEnergy}E available).</div>`;
+        }
+
+        const partyButtons = Object.values(CHARACTERS).map(ally => {
+          const acs = state.chars[ally.id];
+          const ac = accentClasses(ally.accent);
+          const isSelf = ally.id === casterId;
+          const netPen = getNetWoundPenalty(acs);
+          const clearableStrain = Math.max(0, acs.strain - (acs.collateralStrain || 0));
+          const blockedSelf = !meta.allowSelf && isSelf;
+          const blockedPool = meta.requiresPoolEnergy && energyShort > 0;
+          const blockedFullE = targetModalState.abilityKey === 'energy_transfer' && acs.energy >= acs.maxEnergy;
+          const disabled = blockedSelf || blockedPool || blockedFullE;
+
+          let subDetail = `${acs.energy}/${acs.maxEnergy}E • ${acs.injury}/${ally.injuryMax} Inj`;
+          if (targetModalState.abilityKey === 'field_triage_1') {
+            subDetail = `Injury ${acs.injury}/${ally.injuryMax} • Active Penalty: -${netPen}d6${acs.triageCleared ? ` (-${acs.triageCleared}d6 triaged)` : ''}`;
+          } else if (targetModalState.abilityKey === 'botanical_purge' || targetModalState.abilityKey === 'prune_1' || targetModalState.abilityKey === 'prune_2') {
+            subDetail = `${clearableStrain} Clearable Strain${acs.collateralStrain ? ` (${acs.collateralStrain} locked collateral)` : ''} • ${acs.injury}/${ally.injuryMax} Inj`;
+          } else if (targetModalState.abilityKey === 'energy_transfer') {
+            subDetail = blockedSelf ? 'Cannot transfer to self' : blockedFullE ? `Already at Max Energy (${acs.energy}/${acs.maxEnergy}E)` : `Energy: ${acs.energy} / ${acs.maxEnergy} Max`;
+          }
+
+          return `
+            <button
+              type="button"
+              data-tp-cast="${ally.id}"
+              ${disabled ? 'disabled' : ''}
+              class="w-full p-2.5 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
+                disabled
+                  ? 'bg-slate-950/60 border-slate-800/70 text-slate-600 cursor-not-allowed'
+                  : isSelf
+                  ? ac.ring + ' hover:brightness-110'
+                  : 'bg-slate-900/90 border-slate-700 hover:border-emerald-400/60 text-slate-100'
+              }"
+            >
+              <div>
+                <div class="text-xs font-bold flex items-center gap-1.5">
+                  <span>${escapeHtml(ally.name)}</span>
+                  ${isSelf ? '<span class="px-1.5 py-0.5 rounded bg-slate-950/80 text-[10px] font-bold text-emerald-300">Self</span>' : `<span class="text-[10px] opacity-70">(${escapeHtml(ally.player)})</span>`}
+                </div>
+                <div class="text-[11px] ${disabled ? 'text-slate-600' : 'text-slate-300'} mt-0.5">${escapeHtml(subDetail)}</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                disabled ? 'bg-slate-900 text-slate-600' : 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200'
+              }">Apply</span>
+            </button>
+          `;
+        }).join('');
+
+        body.innerHTML = `
+          <div class="flex items-start justify-between gap-2 mb-3">
+            <div>
+              <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Select Squad Target</span>
+              <h2 class="text-base font-bold text-white">${escapeHtml(meta.title)}</h2>
+              <p class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(meta.hint)}</p>
+            </div>
+            <button type="button" id="btn-close-target" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold shrink-0">✕</button>
+          </div>
+          <div class="flex flex-col gap-3">
+            ${tierSelectorHtml}
+            ${wendigoTaxHtml}
+            ${costBanner}
+            <div class="flex flex-col gap-1.5">${partyButtons}</div>
+          </div>
+        `;
+      }
+
+      function executeTargetedSupport(targetId) {
+        const casterId = targetModalState.casterId;
+        const abilityKey = targetModalState.abilityKey;
+        const meta = SUPPORT_ABILITIES[abilityKey];
+        const casterDef = CHARACTERS[casterId];
+        const targetDef = CHARACTERS[targetId];
+        const casterCs = state.chars[casterId];
+        const targetCs = state.chars[targetId];
+        if (!meta || !casterDef || !targetDef || !casterCs || !targetCs) return;
+        if (!meta.allowSelf && casterId === targetId) return;
+
+        const tierCost = targetModalState.tierCost;
+        const hasWendigoTax = Boolean(meta.wendigoStaffTax && casterId === 'buck' && casterCs.wendigoFlare);
+        const wendigoExtraE = (hasWendigoTax && targetModalState.wendigoPay === 'energy') ? 1 : 0;
+        const wendigoExtraS = (hasWendigoTax && targetModalState.wendigoPay === 'strain') ? 1 : 0;
+
+        if (abilityKey === 'energy_transfer') {
+          if (casterCs.energy < tierCost) {
+            showToast(`Need ${tierCost} Energy in pool to transfer!`, 'warn');
+            return;
+          }
+          const roomForEnergy = Math.max(0, targetCs.maxEnergy - targetCs.energy);
+          if (roomForEnergy <= 0) {
+            showToast(`${targetDef.name} is already at Max Energy!`, 'warn');
+            return;
+          }
+          const transferred = Math.min(tierCost, roomForEnergy);
+          const hadBook = casterCs.bookQuirk;
+          casterCs.energy -= transferred;
+          casterCs.energySpentThisTurn += transferred;
+          if (casterId === 'satsuki' && casterCs.energySpentThisTurn >= 3 && !hadBook) {
+            casterCs.bookQuirk = true;
+            showToast('The Book Writes Back triggered (3+ Energy spent this turn)!', 'info');
+          }
+          targetCs.energy += transferred;
+
+          addLog(
+            casterDef.name,
+            `${casterDef.name} used Energy Transfer on ${targetDef.name} — channeled +${transferred} Energy (${targetDef.name}: ${targetCs.energy}/${targetCs.maxEnergy}E).`,
+            'success'
+          );
+          showToast(`Transferred +${transferred} Energy to ${targetDef.name}!`, 'success');
+          targetModalState.open = false;
+          renderTargetModal();
+          saveState();
+          syncChar(casterId);
+          if (targetId !== casterId) syncChar(targetId);
+          render();
+          return;
+        }
+
+        const totalEnergyNeeded = tierCost + wendigoExtraE;
+        const energySpent = Math.min(casterCs.energy, totalEnergyNeeded);
+        const strainDicePushed = Math.max(0, totalEnergyNeeded - energySpent);
+        const preCastTargetStrain = targetCs.strain;
+
+        // 1. Deduct Energy & any Strain cost from CASTER
+        const hadBook = casterCs.bookQuirk;
+        casterCs.energy -= energySpent;
+        casterCs.energySpentThisTurn += energySpent;
+        if (casterId === 'satsuki' && casterCs.energySpentThisTurn >= 3 && !hadBook) {
+          casterCs.bookQuirk = true;
+          showToast('The Book Writes Back triggered (3+ Energy spent this turn)!', 'info');
+        }
+
+        let strainFallouts = 0;
+        let strainRollDice = [];
+        if (strainDicePushed > 0) {
+          strainRollDice = rollD6(strainDicePushed);
+          strainFallouts = strainRollDice.filter(d => d <= 2).length;
+          if (casterId === 'satsuki' && strainFallouts > 0 && !casterCs.bookQuirk) {
+            casterCs.bookQuirk = true;
+          }
+          state.lastRoll = {
+            id: Date.now() + Math.random(),
+            type: 'strain',
+            label: `Strain Push for ${meta.title} (${strainDicePushed} Red d6)`,
+            actor: casterDef.name,
+            dice: strainRollDice,
+            fallouts: strainFallouts,
+            totalStrain: casterCs.strain + wendigoExtraS + strainFallouts
+          };
+          syncLastRoll();
+        }
+
+        const addedCasterStrain = wendigoExtraS + strainFallouts;
+        casterCs.strain += addedCasterStrain;
+
+        const costParts = [];
+        if (energySpent > 0) costParts.push(`${energySpent}E`);
+        if (wendigoExtraS > 0) costParts.push('+1 Wendigo Strain');
+        if (strainDicePushed > 0) costParts.push(`pushed ${strainDicePushed}d6 [${strainRollDice.join(', ')}] → +${strainFallouts} Fallout`);
+        const costNote = costParts.length ? ` (Cost: ${costParts.join(', ')})` : '';
+
+        // 2. Apply Support Effect to SELECTED TARGET
+        let effectSummary = '';
+        if (abilityKey === 'field_triage_1') {
+          const clearAmt = tierCost * 2;
+          targetCs.triageCleared = Math.min(4, (targetCs.triageCleared || 0) + clearAmt);
+          effectSummary = `cleared -${clearAmt}d6 Injury penalty (now -${targetCs.triageCleared}d6 triaged)`;
+        } else if (abilityKey === 'botanical_purge') {
+          const locked = targetCs.collateralStrain || 0;
+          const cleared = Math.max(0, preCastTargetStrain - locked);
+          targetCs.strain = locked + (casterId === targetId ? addedCasterStrain : 0);
+          effectSummary = `cleared ${cleared} Strain Charge${cleared === 1 ? '' : 's'} & cured physical debuffs${locked > 0 ? ` (${locked} Devil's Loan collateral preserved)` : ''}`;
+        } else if (abilityKey === 'muscle_overcharge_1') {
+          effectSummary = tierCost === 2
+            ? 'granted +2d6 on physical attack & defense rolls + 1 temporary Injury buffer for 1 round'
+            : 'granted +1d6 on physical attack & defense rolls for 1 round';
+        } else if (abilityKey === 'prune_1' || abilityKey === 'prune_2') {
+          const locked = targetCs.collateralStrain || 0;
+          const cleared = Math.max(0, preCastTargetStrain - locked);
+          targetCs.strain = locked + (casterId === targetId ? addedCasterStrain : 0);
+          const rerollBonus = abilityKey === 'prune_2' ? ' + 1 failed-die reroll on next check' : '';
+          effectSummary = `cleared ${cleared} Strain Charge${cleared === 1 ? '' : 's'}${rerollBonus}${locked > 0 ? ` (${locked} Devil's Loan collateral preserved)` : ''}`;
+        }
+
+        if (state.lastRoll && state.lastRoll.type === 'strain' && strainDicePushed > 0) {
+          state.lastRoll.totalStrain = casterCs.strain;
+          syncLastRoll();
+        }
+
+        addLog(
+          casterDef.name,
+          `${casterDef.name} used ${meta.title} on ${targetDef.name} — ${effectSummary}${costNote}.`,
+          strainFallouts > 0 ? 'warn' : 'success'
+        );
+        showToast(`${meta.title} applied to ${targetDef.name}!`, strainFallouts > 0 ? 'warn' : 'success');
+
+        targetModalState.open = false;
+        renderTargetModal();
+        saveState();
+        syncChar(casterId);
+        if (targetId !== casterId) syncChar(targetId);
+        render();
+      }
+
+      // GM-Only Encounter Tracker Helpers
+      function escapeRegExp(str) {
+        return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      }
+
+      function nextEnemyName(baseName, alwaysNumber = true) {
+        const cleanBase = String(baseName || 'Enemy').trim().replace(/\s+#\d+$/, '') || 'Enemy';
+        const rx = new RegExp(`^${escapeRegExp(cleanBase)}(?:\\s+#(\\d+))?$`, 'i');
+        let countMatches = 0;
+        let maxNum = 0;
+        state.encounter.forEach(e => {
+          const m = String(e.name || '').trim().match(rx);
+          if (m) {
+            countMatches += 1;
+            const n = m[1] ? parseInt(m[1], 10) : 1;
+            if (n > maxNum) maxNum = n;
+          }
+        });
+        if (!alwaysNumber && countMatches === 0) {
+          return cleanBase;
+        }
+        return `${cleanBase} #${maxNum + 1}`;
+      }
+
+      function spawnPresetEnemy(presetKey) {
+        if (lockedChar) return;
+        const tpl = ENCOUNTER_PRESETS[presetKey] || ENCOUNTER_PRESETS.custom;
+        const foe = normalizeEnemyEntry({
+          id: 'foe_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          preset: tpl.preset,
+          name: nextEnemyName(tpl.baseName, tpl.alwaysNumber),
+          injury: 0,
+          maxInjury: tpl.maxInjury,
+          dr: tpl.dr,
+          armor: tpl.armor,
+          atk: tpl.atk,
+          def: tpl.def,
+          weak: tpl.weak,
+          mod: 0,
+          note: tpl.note,
+          statuses: {}
+        });
+        state.encounter.push(foe);
+        saveState();
+        syncEncounter();
+        render();
+      }
+
+      function duplicateEnemy(enemyId) {
+        if (lockedChar) return;
+        const idx = state.encounter.findIndex(e => e.id === enemyId);
+        if (idx === -1) return;
+        const src = state.encounter[idx];
+        const copy = normalizeEnemyEntry({
+          ...src,
+          id: 'foe_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          name: nextEnemyName(src.name, true),
+          statuses: { ...src.statuses }
+        });
+        state.encounter.splice(idx + 1, 0, copy);
+        saveState();
+        syncEncounter();
+        render();
+      }
+
+      function getEnemyEffectivePool(foe, poolKey) {
+        const base = Math.max(1, parseInt(foe[poolKey], 10) || 1);
+        const st = foe.statuses || {};
+        const pen = (st.staggered ? 1 : 0) + (st.confused ? 2 : 0);
+        const mod = parseInt(foe.mod, 10) || 0;
+        return Math.max(1, base - pen + mod);
+      }
+
+      function executeEnemyRoll(enemyId, poolKey) {
+        if (lockedChar) return;
+        const foe = state.encounter.find(e => e.id === enemyId);
+        if (!foe) return;
+        const labelMap = { atk: 'Attack', def: 'Defense', weak: 'Weak' };
+        const poolName = labelMap[poolKey] || 'Roll';
+        const count = getEnemyEffectivePool(foe, poolKey);
+        const houseDis = Boolean(state.houseWinsActive);
+        const mode = houseDis ? 'disadvantage' : 'normal';
+        const dice = rollD6(count);
+        const wins = dice.filter(d => isWin(d, mode)).length;
+        const sixes = dice.filter(d => d === 6).length;
+        const critFail = wins === 0;
+
+        const rollLabel = `${foe.name} — ${poolName} ${count}d6`;
+        state.lastRoll = {
+          id: Date.now() + Math.random(),
+          type: 'pool',
+          label: `${poolName} (${count}d6)`,
+          actor: foe.name,
+          dice,
+          wins,
+          sixes,
+          mode,
+          critFail
+        };
+
+        const statusTags = [];
+        if (foe.statuses && foe.statuses.staggered) statusTags.push('Staggered -1d6');
+        if (foe.statuses && foe.statuses.confused) statusTags.push('Confused -2d6');
+        if (foe.mod) statusTags.push(`Mod ${foe.mod > 0 ? '+' : ''}${foe.mod}d6`);
+        if (houseDis) statusTags.push('DIS 5–6 • House Always Wins');
+        const tagStr = statusTags.length ? ` [${statusTags.join(', ')}]` : '';
+
+        addLog(
+          foe.name,
+          `${rollLabel}${tagStr}: [${dice.join(', ')}] → ${wins} Win${wins === 1 ? '' : 's'}${critFail ? ' (CRITICAL FAIL!)' : ''}`,
+          critFail ? 'danger' : wins >= 4 ? 'warn' : 'neutral'
+        );
+        saveState();
+        syncLastRoll();
+        render();
+      }
+
+      function renderEncounterPanel() {
+        const panel = document.getElementById('encounter-panel');
+        if (!panel) return;
+        if (lockedChar || state.activeView !== 'encounter') {
+          panel.classList.add('hidden');
+          panel.classList.remove('flex');
+          panel.innerHTML = '';
+          return;
+        }
+        panel.classList.remove('hidden');
+        panel.classList.add('flex');
+
+        const houseOn = Boolean(state.houseWinsActive);
+        const cardsHtml = state.encounter.length === 0
+          ? `
+            <div class="glass-panel rounded-xl p-8 text-center border border-dashed border-slate-700">
+              <div class="text-sm font-bold text-slate-300 mb-1">No Active Enemies on the Encounter Board</div>
+              <p class="text-xs text-slate-400">Use the quick-spawn preset buttons above to deploy minions, elites, the Crag Monarch, or custom foes. Enemy HP/DR/Armor stays strictly GM-only; only dice rolls broadcast to players.</p>
+            </div>
+          `
+          : `<div class="grid grid-cols-1 xl:grid-cols-2 gap-3.5">` + state.encounter.map(foe => {
+              const defeated = foe.injury >= foe.maxInjury;
+              const isMonarch = foe.preset === 'monarch' || /crag\s*monarch/i.test(foe.name);
+              const st = foe.statuses || {};
+              const effDr = Math.max(0, foe.dr - (st.minusDr ? 1 : 0));
+              const atkPool = getEnemyEffectivePool(foe, 'atk');
+              const defPool = getEnemyEffectivePool(foe, 'def');
+              const weakPool = getEnemyEffectivePool(foe, 'weak');
+
+              let pipsHtml = '';
+              if (foe.maxInjury <= 14) {
+                pipsHtml = `<div class="flex gap-1 mt-2">` + Array.from({ length: foe.maxInjury }, (_, idx) => {
+                  const n = idx + 1;
+                  const filled = n <= foe.injury;
+                  const isMilestone = isMonarch && (n === 3 || n === 6 || n === 8);
+                  return `
+                    <button type="button" data-enemy-set-inj="${n}" data-enemy-id="${escapeHtml(foe.id)}" title="Set Injury to ${n}"
+                      class="h-6 flex-1 rounded border text-[10px] font-bold transition ${
+                        filled
+                          ? 'bg-rose-600 border-rose-400 text-white'
+                          : isMilestone
+                          ? 'bg-amber-950/60 border-amber-500/50 text-amber-300 hover:border-rose-400'
+                          : 'bg-slate-900 border-slate-700 text-slate-500 hover:border-rose-500/50'
+                      }">${n}</button>
+                  `;
+                }).join('') + `</div>`;
+              }
+
+              const monarchHtml = isMonarch ? `
+                <div class="rounded-lg bg-amber-950/25 border border-amber-500/40 p-2.5 flex flex-col gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[10px] font-black uppercase tracking-wider text-amber-300">Boss Milestones:</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${foe.injury >= 3 ? 'bg-amber-500/30 border-amber-300 text-amber-100' : 'bg-slate-900 border-slate-700 text-slate-500'}">3 Inj: Severed Limb #1</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${foe.injury >= 6 ? 'bg-amber-500/30 border-amber-300 text-amber-100' : 'bg-slate-900 border-slate-700 text-slate-500'}">6 Inj: Severed Limb #2</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${foe.injury >= 8 ? 'bg-rose-600/35 border-rose-400 text-rose-100 animate-pulse' : 'bg-slate-900 border-slate-700 text-slate-500'}">8 Inj: Phase 2 (DR 2→1)</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button type="button" data-monarch-limb="${escapeHtml(foe.id)}" class="px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[11px] font-bold text-amber-200 transition">+ Spawn Severed Limb</button>
+                    <button type="button" data-monarch-phase2="${escapeHtml(foe.id)}" ${foe.dr <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-md border text-[11px] font-bold transition ${foe.dr <= 1 ? 'bg-slate-900 border-slate-800 text-emerald-400 cursor-default' : 'bg-rose-600/25 hover:bg-rose-600/40 border-rose-400/60 text-rose-200'}">${foe.dr <= 1 ? '✓ Phase 2 DR Active (1)' : 'Phase 2: Drop DR 2 → 1'}</button>
+                  </div>
+                </div>
+              ` : '';
+
+              const chipDefs = [
+                { key: 'staggered', label: 'Staggered (-1d6)', activeCls: 'bg-amber-500/25 border-amber-400 text-amber-100' },
+                { key: 'confused', label: 'Confused (-2d6)', activeCls: 'bg-violet-500/25 border-violet-400 text-violet-100' },
+                { key: 'stunned', label: 'Stunned', activeCls: 'bg-rose-500/30 border-rose-400 text-rose-100' },
+                { key: 'pinned', label: 'Pinned', activeCls: 'bg-cyan-500/25 border-cyan-400 text-cyan-100' },
+                { key: 'minusDr', label: '-1 DR', activeCls: 'bg-emerald-500/25 border-emerald-400 text-emerald-100' }
+              ];
+              const chipsHtml = chipDefs.map(cd => `
+                <button type="button" data-enemy-status="${cd.key}" data-enemy-id="${escapeHtml(foe.id)}" class="px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${
+                  st[cd.key] ? cd.activeCls : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }">${cd.label}</button>
+              `).join('');
+
+              return `
+                <div class="glass-panel rounded-xl p-3.5 flex flex-col gap-2.5 border transition ${
+                  defeated
+                    ? 'border-rose-500/60 bg-rose-950/20 opacity-75'
+                    : isMonarch
+                    ? 'border-amber-500/50'
+                    : 'border-slate-700/80'
+                }">
+                  <!-- Header: Editable Name + Defeated Badge + Dup/Remove -->
+                  <div class="flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      data-enemy-field="name"
+                      data-enemy-id="${escapeHtml(foe.id)}"
+                      value="${escapeHtml(foe.name)}"
+                      aria-label="Enemy Name"
+                      class="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-800 focus:border-rose-400 focus:outline-none text-sm font-bold ${defeated ? 'text-rose-300 line-through' : 'text-white'}"
+                    />
+                    ${defeated ? '<span class="px-2 py-0.5 rounded bg-rose-600 text-[10px] font-black uppercase tracking-wider text-white shrink-0">Defeated</span>' : ''}
+                    <button type="button" data-enemy-dup="${escapeHtml(foe.id)}" title="Duplicate Enemy" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-300 shrink-0">Dup</button>
+                    <button type="button" data-enemy-rem="${escapeHtml(foe.id)}" title="Remove Enemy" class="px-2 py-1 rounded-md bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-[11px] font-bold text-rose-200 shrink-0">✕</button>
+                  </div>
+
+                  <!-- Injury + DR + Armor Row -->
+                  <div class="grid grid-cols-12 gap-2">
+                    <div class="col-span-6 rounded-lg bg-slate-950/80 border border-slate-800 p-2">
+                      <div class="flex items-center justify-between gap-1">
+                        <span class="text-[10px] font-bold uppercase text-rose-300">Injury</span>
+                        <div class="flex items-center gap-1 text-xs font-mono">
+                          <span class="font-bold ${defeated ? 'text-rose-400' : 'text-white'}">${foe.injury}</span>
+                          <span class="text-slate-500">/</span>
+                          <input type="number" min="1" max="99" data-enemy-field="maxInjury" data-enemy-id="${escapeHtml(foe.id)}" value="${foe.maxInjury}" title="Max Injury" class="w-10 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-center text-[11px] text-slate-200 focus:outline-none focus:border-rose-400" />
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1.5 mt-1.5">
+                        <button type="button" data-enemy-inj-delta="-1" data-enemy-id="${escapeHtml(foe.id)}" class="flex-1 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">-</button>
+                        <button type="button" data-enemy-inj-delta="1" data-enemy-id="${escapeHtml(foe.id)}" class="flex-1 h-6 rounded bg-rose-600/30 hover:bg-rose-600/50 border border-rose-500/50 text-xs font-bold text-rose-100">+1 Hit</button>
+                      </div>
+                    </div>
+
+                    <div class="col-span-3 rounded-lg bg-slate-950/80 border border-slate-800 p-2 flex flex-col justify-between">
+                      <div class="text-[10px] font-bold uppercase text-amber-300 text-center">DR${st.minusDr ? ` (${effDr})` : ''}</div>
+                      <div class="flex items-center justify-between gap-1 mt-1">
+                        <button type="button" data-enemy-dr-delta="-1" data-enemy-id="${escapeHtml(foe.id)}" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">-</button>
+                        <span class="text-sm font-black font-mono ${st.minusDr ? 'text-emerald-300' : 'text-amber-200'}">${foe.dr}</span>
+                        <button type="button" data-enemy-dr-delta="1" data-enemy-id="${escapeHtml(foe.id)}" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">+</button>
+                      </div>
+                    </div>
+
+                    <div class="col-span-3 rounded-lg bg-slate-950/80 border border-slate-800 p-2 flex flex-col justify-between">
+                      <div class="text-[10px] font-bold uppercase text-cyan-300 text-center">Armor</div>
+                      <div class="flex items-center justify-between gap-1 mt-1">
+                        <button type="button" data-enemy-armor-delta="-1" data-enemy-id="${escapeHtml(foe.id)}" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">-</button>
+                        <span class="text-sm font-black font-mono text-cyan-200">${foe.armor}</span>
+                        <button type="button" data-enemy-armor-delta="1" data-enemy-id="${escapeHtml(foe.id)}" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">+</button>
+                      </div>
+                    </div>
+                  </div>
+                  ${pipsHtml}
+                  ${monarchHtml}
+
+                  <!-- Toggleable Status Chips -->
+                  <div class="flex flex-wrap gap-1">${chipsHtml}</div>
+
+                  <!-- Base Pool Inputs + Per-Card Die Mod + Quick-Roll Buttons -->
+                  <div class="rounded-lg bg-slate-950/70 border border-slate-800 p-2 flex flex-col gap-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div class="flex items-center gap-2">
+                        <label class="text-slate-400">Atk <input type="number" min="1" max="30" data-enemy-field="atk" data-enemy-id="${escapeHtml(foe.id)}" value="${foe.atk}" class="w-9 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-center font-mono text-white" /></label>
+                        <label class="text-slate-400">Def <input type="number" min="1" max="30" data-enemy-field="def" data-enemy-id="${escapeHtml(foe.id)}" value="${foe.def}" class="w-9 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-center font-mono text-white" /></label>
+                        <label class="text-slate-400">Weak <input type="number" min="1" max="30" data-enemy-field="weak" data-enemy-id="${escapeHtml(foe.id)}" value="${foe.weak}" class="w-9 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-center font-mono text-white" /></label>
+                      </div>
+                      <div class="flex items-center gap-1">
+                        <span class="text-[10px] text-slate-400">Mod:</span>
+                        <button type="button" data-enemy-mod-delta="-1" data-enemy-id="${escapeHtml(foe.id)}" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">-</button>
+                        <span class="text-xs font-mono font-bold w-7 text-center ${foe.mod > 0 ? 'text-emerald-300' : foe.mod < 0 ? 'text-rose-300' : 'text-slate-300'}">${foe.mod >= 0 ? '+' : ''}${foe.mod}</span>
+                        <button type="button" data-enemy-mod-delta="1" data-enemy-id="${escapeHtml(foe.id)}" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">+</button>
+                      </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-1.5">
+                      <button type="button" data-enemy-roll="atk" data-enemy-id="${escapeHtml(foe.id)}" class="py-1.5 px-2 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-xs font-bold text-rose-100 transition">
+                        Attack (${atkPool}d6)
+                      </button>
+                      <button type="button" data-enemy-roll="def" data-enemy-id="${escapeHtml(foe.id)}" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 transition">
+                        Defend (${defPool}d6)
+                      </button>
+                      <button type="button" data-enemy-roll="weak" data-enemy-id="${escapeHtml(foe.id)}" class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 transition">
+                        Weak (${weakPool}d6)
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Free-Text Tactical Note -->
+                  <input
+                    type="text"
+                    data-enemy-field="note"
+                    data-enemy-id="${escapeHtml(foe.id)}"
+                    value="${escapeHtml(foe.note)}"
+                    placeholder="Tactical notes, tricks, triggers..."
+                    class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/70 border border-slate-800 focus:border-cyan-500/50 focus:outline-none text-[11px] text-slate-300"
+                  />
+                </div>
+              `;
+            }).join('') + `</div>`;
+
+        panel.innerHTML = `
+          <div class="glass-panel rounded-xl p-4 flex flex-col gap-3 border border-rose-500/30">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="text-sm sm:text-base font-extrabold uppercase tracking-wider text-rose-300">⚔️ GM Encounter Tracker</h2>
+                  <span class="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-[10px] font-bold text-rose-200">GM-Only View • Stats Hidden From Players</span>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5">Enemy dice rolls broadcast to the shared Combat Log; Injury, DR, and Armor updates remain strictly private.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" id="btn-toggle-house-wins" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                  houseOn
+                    ? 'bg-amber-500/25 border-amber-400 text-amber-100 shadow-sm shadow-amber-500/20'
+                    : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                }">
+                  House Always Wins: ${houseOn ? 'ON (Enemies 5–6)' : 'OFF (Enemies 4–6)'}
+                </button>
+                <button type="button" id="btn-clear-encounter" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 transition">
+                  Clear Encounter
+                </button>
+              </div>
+            </div>
+
+            <!-- Quick-Spawn Presets -->
+            <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/80">
+              <button type="button" data-spawn-enemy="roach" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 transition">+ Crag Roach (Minion)</button>
+              <button type="button" data-spawn-enemy="elite" class="px-2.5 py-1.5 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/50 border border-cyan-500/40 text-xs font-bold text-cyan-200 transition">+ Armor Elite</button>
+              <button type="button" data-spawn-enemy="monarch" class="px-2.5 py-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/50 border border-amber-500/50 text-xs font-bold text-amber-200 transition">+ Crag Monarch (Boss)</button>
+              <button type="button" data-spawn-enemy="limb" class="px-2.5 py-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900/50 border border-rose-500/40 text-xs font-bold text-rose-200 transition">+ Severed Limb</button>
+              <button type="button" data-spawn-enemy="custom" class="px-2.5 py-1.5 rounded-lg bg-indigo-950/50 hover:bg-indigo-900/50 border border-indigo-500/40 text-xs font-bold text-indigo-200 transition">+ Custom Enemy</button>
+            </div>
+          </div>
+
+          ${cardsHtml}
+        `;
       }
 
       // Render Helpers
@@ -870,15 +2373,70 @@
         return map[accent] || map.cyan;
       }
 
+      function renderHeaderMode() {
+        const gmControls = document.getElementById('gm-header-controls');
+        const subtitle = document.getElementById('header-subtitle');
+        if (lockedChar && CHARACTERS[lockedChar]) {
+          const pch = CHARACTERS[lockedChar];
+          if (gmControls) gmControls.classList.add('hidden');
+          if (subtitle) {
+            subtitle.innerHTML = `🔒 Locked Character Sheet • <strong class="text-slate-200">${escapeHtml(pch.name)}</strong> (${escapeHtml(pch.player)})`;
+          }
+        } else {
+          if (gmControls) gmControls.classList.remove('hidden');
+          if (subtitle) {
+            subtitle.textContent = 'Bronze EVC Squad • GM & Full Squad Companion';
+          }
+        }
+      }
+
       function renderTabs() {
         const nav = document.getElementById('character-tabs');
-        nav.innerHTML = Object.values(CHARACTERS).map(ch => {
-          const active = state.activeChar === ch.id;
+        if (lockedChar && CHARACTERS[lockedChar]) {
+          state.activeView = 'character';
+          state.activeChar = lockedChar;
+          nav.innerHTML = Object.values(CHARACTERS).map(ch => {
+            const isMine = ch.id === lockedChar;
+            const cs = state.chars[ch.id];
+            const ac = accentClasses(ch.accent);
+            const statusDot = cs.injury >= ch.injuryMax ? 'bg-rose-500 animate-pulse' : cs.strain > 0 ? 'bg-amber-400' : 'bg-emerald-400';
+            if (isMine) {
+              return `
+                <div
+                  role="tab"
+                  aria-selected="true"
+                  class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold border shadow-md ${ac.ring}"
+                >
+                  <span class="w-2 h-2 rounded-full ${statusDot}"></span>
+                  <span>${escapeHtml(ch.name)}</span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-950/80 font-bold uppercase tracking-wider">🔒 Your Sheet</span>
+                  <span class="px-1.5 py-0.5 rounded bg-slate-950/70 text-[10px] font-mono text-cyan-300">${cs.energy}/${cs.maxEnergy}E</span>
+                </div>
+              `;
+            }
+            return `
+              <div
+                title="${escapeHtml(ch.name)} — Read-only squad status (sheet locked)"
+                class="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs border border-slate-800/80 bg-slate-900/40 text-slate-400 select-none cursor-not-allowed opacity-80"
+              >
+                <span class="w-2 h-2 rounded-full ${statusDot}"></span>
+                <span class="font-medium">${escapeHtml(ch.name)}</span>
+                <span class="ml-0.5 px-1.5 py-0.5 rounded bg-slate-950/70 text-[10px] font-mono text-cyan-300/80">${cs.energy}/${cs.maxEnergy}E</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-950/70 text-[10px] font-mono ${cs.injury > 0 ? 'text-rose-300' : 'text-slate-500'}">${cs.injury}/${ch.injuryMax} Inj</span>
+              </div>
+            `;
+          }).join('');
+          return;
+        }
+
+        const charTabsHtml = Object.values(CHARACTERS).map(ch => {
+          const active = state.activeView !== 'encounter' && state.activeChar === ch.id;
           const cs = state.chars[ch.id];
           const ac = accentClasses(ch.accent);
           const statusDot = cs.injury >= ch.injuryMax ? 'bg-rose-500 animate-pulse' : cs.strain > 0 ? 'bg-amber-400' : 'bg-emerald-400';
           return `
             <button
+              type="button"
               data-select-char="${ch.id}"
               role="tab"
               aria-selected="${active}"
@@ -889,12 +2447,35 @@
               }"
             >
               <span class="w-2 h-2 rounded-full ${statusDot}"></span>
-              <span>${ch.name}</span>
-              <span class="text-[11px] opacity-70 hidden sm:inline">(${ch.player})</span>
+              <span>${escapeHtml(ch.name)}</span>
+              <span class="text-[11px] opacity-70 hidden sm:inline">(${escapeHtml(ch.player)})</span>
               <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-950/70 text-[10px] font-mono text-cyan-300">${cs.energy}/${cs.maxEnergy}E</span>
             </button>
           `;
         }).join('');
+
+        const encActive = state.activeView === 'encounter';
+        const activeFoes = state.encounter.filter(e => e.injury < e.maxInjury).length;
+        const totalFoes = state.encounter.length;
+        const encBadge = totalFoes > 0 ? `${activeFoes}/${totalFoes}` : '0';
+        const encounterTabHtml = `
+          <button
+            type="button"
+            id="btn-select-encounter"
+            role="tab"
+            aria-selected="${encActive}"
+            class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold border transition ml-auto ${
+              encActive
+                ? 'border-rose-500/70 bg-rose-500/20 text-rose-100 shadow-md'
+                : 'border-rose-500/30 bg-slate-900/80 text-rose-300/80 hover:text-rose-200 hover:border-rose-500/50'
+            }"
+          >
+            <span>⚔️ Encounter</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-950/80 text-[10px] font-mono text-rose-300">${encBadge}</span>
+          </button>
+        `;
+
+        nav.innerHTML = charTabsHtml + encounterTabHtml;
       }
 
       function renderLeftPanel() {
@@ -1095,7 +2676,7 @@
             <div class="flex items-center justify-between mb-2">
               <span class="text-xs font-bold uppercase tracking-wider text-red-400">Strain Charges</span>
               <div class="flex items-center gap-2">
-                <span class="px-2 py-0.5 rounded font-mono text-xs font-bold ${cs.strain > 0 ? 'bg-red-600/30 border border-red-500 text-red-200' : 'bg-slate-900 border border-slate-700 text-slate-400'}">${cs.strain} Charge${cs.strain === 1 ? '' : 's'}</span>
+                <span class="px-2 py-0.5 rounded font-mono text-xs font-bold ${cs.strain > 0 ? 'bg-red-600/30 border border-red-500 text-red-200' : 'bg-slate-900 border border-slate-700 text-slate-400'}">${cs.strain} Charge${cs.strain === 1 ? '' : 's'}${cs.collateralStrain > 0 ? ` (${cs.collateralStrain} locked)` : ''}</span>
                 <button id="btn-clear-strain" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300">Clear</button>
               </div>
             </div>
@@ -1213,7 +2794,7 @@
             ${tabHeader}
             <div class="glass-panel rounded-xl p-4 flex flex-col gap-3">
               <div class="flex flex-wrap gap-1.5">${filterBar}</div>
-              <div class="flex flex-col gap-2 max-h-[600px] overflow-y-auto pr-1">${skillsHtml}</div>
+              <div id="universal-skills-list" class="flex flex-col gap-2 max-h-[600px] overflow-y-auto pr-1">${skillsHtml}</div>
             </div>
           `;
         }
@@ -1227,64 +2808,71 @@
 
         let resultHtml = `
           <div class="rounded-lg bg-slate-950/70 border border-slate-800 p-4 text-center text-xs text-slate-500">
-            Click a roll button or ability to roll d6s.
+            Click a roll button, ability, or Custom Dice to roll.
           </div>
         `;
 
         if (state.lastRoll) {
           const r = state.lastRoll;
-          if (r.type === 'pool') {
+          const rollUid = r.id || `${r.type}_${r.label}`;
+          const shouldAnimate = rollUid !== lastAnimatedRollId;
+          lastAnimatedRollId = rollUid;
+          const animClass = shouldAnimate ? 'animate-pop' : '';
+
+          if (r.type === 'custom') {
+            resultHtml = buildCustomRollResultCard(r, shouldAnimate);
+          } else if (r.type === 'pool' && Array.isArray(r.dice)) {
             const diceTiles = r.dice.map(d => {
               const win = isWin(d, r.mode);
               const isSix = d === 6;
               return `
-                <div class="die-tile animate-pop w-9 h-9 rounded-lg flex items-center justify-center font-mono text-sm font-black border ${
+                <div class="die-tile ${animClass} w-9 h-9 rounded-lg flex items-center justify-center font-mono text-sm font-black border ${
                   isSix
                     ? 'bg-emerald-500/25 border-amber-400 text-amber-200 shadow-sm shadow-amber-400/30'
                     : win
                     ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
                     : 'bg-slate-900 border-slate-700 text-slate-500'
-                }">${d}</div>
+                }">${Number(d)}</div>
               `;
             }).join('');
             resultHtml = `
               <div class="rounded-xl bg-slate-950/90 border border-slate-700 p-3">
                 <div class="flex items-center justify-between mb-2">
-                  <span class="text-[11px] font-bold text-slate-300 truncate">${r.label}</span>
-                  <span class="text-lg font-black font-mono ${r.critFail ? 'text-rose-400' : 'text-emerald-400'}">${r.wins} WIN${r.wins === 1 ? '' : 'S'}</span>
+                  <span class="text-[11px] font-bold text-slate-300 truncate">${escapeHtml(r.label)}</span>
+                  <span class="text-lg font-black font-mono ${r.critFail ? 'text-rose-400' : 'text-emerald-400'}">${Number(r.wins) || 0} WIN${r.wins === 1 ? '' : 'S'}</span>
                 </div>
                 <div class="flex flex-wrap gap-1.5 mb-2">${diceTiles}</div>
                 <div class="text-[11px] text-slate-400 flex items-center justify-between">
-                  <span>${r.actor}</span>
-                  <span>${r.critFail ? '<strong class="text-rose-400">CRITICAL FAIL</strong>' : r.sixes > 0 ? `${r.sixes} Six${r.sixes > 1 ? 'es' : ''}` : 'Standard'}</span>
+                  <span>${escapeHtml(r.actor)}</span>
+                  <span>${r.critFail ? '<strong class="text-rose-400">CRITICAL FAIL</strong>' : r.sixes > 0 ? `${Number(r.sixes)} Six${r.sixes > 1 ? 'es' : ''}` : 'Standard'}</span>
                 </div>
               </div>
             `;
-          } else if (r.type === 'triple6') {
+          } else if (r.type === 'triple6' && Array.isArray(r.dice)) {
             const diceTiles = r.dice.map(d => {
               const win = d >= 4;
-              return `<div class="die-tile animate-pop w-10 h-10 rounded-lg flex items-center justify-center font-mono text-base font-black border ${d === 6 ? 'bg-amber-500/30 border-amber-300 text-amber-200' : win ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'bg-rose-950/80 border-rose-500 text-rose-300'}">${d}</div>`;
+              return `<div class="die-tile ${animClass} w-10 h-10 rounded-lg flex items-center justify-center font-mono text-base font-black border ${d === 6 ? 'bg-amber-500/30 border-amber-300 text-amber-200' : win ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'bg-rose-950/80 border-rose-500 text-rose-300'}">${Number(d)}</div>`;
             }).join('');
             resultHtml = `
               <div class="rounded-xl bg-amber-950/30 border border-amber-500/50 p-3">
-                <div class="text-xs font-bold text-amber-300 mb-2">${r.label}</div>
+                <div class="text-xs font-bold text-amber-300 mb-2">${escapeHtml(r.label)}</div>
                 <div class="flex gap-2 mb-2">${diceTiles}</div>
-                <p class="text-xs text-amber-100 leading-relaxed">${r.outcome}</p>
+                <p class="text-xs text-amber-100 leading-relaxed">${escapeHtml(r.outcome)}</p>
               </div>
             `;
-          } else if (r.type === 'strain' || r.type === 'detonate') {
+          } else if ((r.type === 'strain' || r.type === 'detonate') && Array.isArray(r.dice)) {
             const diceTiles = r.dice.map(d => {
               const bad = r.type === 'strain' ? d <= 2 : d >= 4;
-              return `<div class="die-tile animate-pop w-9 h-9 rounded-lg flex items-center justify-center font-mono text-sm font-black border ${bad ? 'bg-rose-600 border-rose-300 text-white' : 'bg-slate-900 border-slate-700 text-slate-400'}">${d}</div>`;
+              return `<div class="die-tile ${animClass} w-9 h-9 rounded-lg flex items-center justify-center font-mono text-sm font-black border ${bad ? 'bg-rose-600 border-rose-300 text-white' : 'bg-slate-900 border-slate-700 text-slate-400'}">${Number(d)}</div>`;
             }).join('');
             const summary = r.type === 'strain'
-              ? (r.fallouts > 0 ? `+${r.fallouts} Fallout! (${r.totalStrain} total Charges)` : 'Clean Push — 0 Fallout!')
-              : `+${r.extraInjury} Extra Incoming Injury! (Counter Reset)`;
+              ? (r.fallouts > 0 ? `+${Number(r.fallouts)} Fallout! (${Number(r.totalStrain)} total Charges)` : 'Clean Push — 0 Fallout!')
+              : `+${Number(r.extraInjury)} Extra Incoming Injury! (Counter Reset)`;
             resultHtml = `
               <div class="rounded-xl bg-rose-950/30 border border-rose-500/50 p-3">
-                <div class="text-xs font-bold text-rose-300 mb-2">${r.label}</div>
+                <div class="text-xs font-bold text-rose-300 mb-2">${escapeHtml(r.label)}</div>
                 <div class="flex flex-wrap gap-1.5 mb-2">${diceTiles}</div>
-                <p class="text-xs font-bold text-rose-200">${summary}</p>
+                <p class="text-xs font-bold text-rose-200">${escapeHtml(summary)}</p>
               </div>
             `;
           }
@@ -1297,43 +2885,61 @@
               return `
                 <div class="pl-2.5 py-1.5 border-l-2 ${border} bg-slate-900/60 rounded-r text-[11px]">
                   <div class="flex items-center justify-between text-[10px] text-slate-500">
-                    <span class="font-bold text-slate-300">${entry.actor}</span>
-                    <span>${entry.ts}</span>
+                    <span class="font-bold text-slate-300">${escapeHtml(entry.actor)}</span>
+                    <span>${escapeHtml(entry.ts)}</span>
                   </div>
-                  <div class="text-slate-300 mt-0.5 leading-snug">${entry.text}</div>
+                  <div class="text-slate-300 mt-0.5 leading-snug">${escapeHtml(entry.text)}</div>
                 </div>
               `;
             }).join('');
 
-        panel.innerHTML = `
-          <!-- Dice Roller -->
-          <div class="glass-panel rounded-xl p-4 flex flex-col gap-3">
+        const isEncounterView = !lockedChar && state.activeView === 'encounter';
+        const rollerControlsHtml = isEncounterView
+          ? `
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-rose-300">Latest Table Roll</h3>
+              <span class="text-[10px] font-mono ${state.houseWinsActive ? 'text-amber-300 font-bold' : 'text-slate-500'}">${state.houseWinsActive ? 'Enemies: 5–6 Win' : 'Enemies: 4–6 Win'}</span>
+            </div>
+            <button type="button" id="btn-open-dice-panel" class="w-full py-2 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition flex items-center justify-center gap-1.5">
+              <span>🎲</span><span>Custom / Any Dice...</span>
+            </button>
+          `
+          : `
             <div class="flex items-center justify-between">
               <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-300">d6 Win/Loss Roller</h3>
               <div class="flex items-center gap-1">
                 <span class="text-[11px] text-slate-400">Mod:</span>
-                <button id="btn-mod-minus" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">-</button>
+                <button type="button" id="btn-mod-minus" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">-</button>
                 <span class="text-xs font-mono font-bold w-6 text-center ${state.customMod > 0 ? 'text-emerald-300' : state.customMod < 0 ? 'text-rose-300' : 'text-slate-300'}">${state.customMod >= 0 ? '+' : ''}${state.customMod}</span>
-                <button id="btn-mod-plus" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">+</button>
+                <button type="button" id="btn-mod-plus" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">+</button>
               </div>
             </div>
 
             <!-- Roll Mode -->
             <div class="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
-              <button data-roll-mode="normal" class="py-1 rounded text-[10px] font-bold transition ${state.rollMode === 'normal' ? 'bg-slate-800 text-white' : 'text-slate-500'}">Normal (4–6)</button>
-              <button data-roll-mode="advantage" class="py-1 rounded text-[10px] font-bold transition ${state.rollMode === 'advantage' ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/40' : 'text-slate-500'}">Adv (3–6)</button>
-              <button data-roll-mode="disadvantage" class="py-1 rounded text-[10px] font-bold transition ${state.rollMode === 'disadvantage' ? 'bg-rose-600/30 text-rose-200 border border-rose-500/40' : 'text-slate-500'}">Dis (5–6)</button>
+              <button type="button" data-roll-mode="normal" class="py-1 rounded text-[10px] font-bold transition ${state.rollMode === 'normal' ? 'bg-slate-800 text-white' : 'text-slate-500'}">Normal (4–6)</button>
+              <button type="button" data-roll-mode="advantage" class="py-1 rounded text-[10px] font-bold transition ${state.rollMode === 'advantage' ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/40' : 'text-slate-500'}">Adv (3–6)</button>
+              <button type="button" data-roll-mode="disadvantage" class="py-1 rounded text-[10px] font-bold transition ${state.rollMode === 'disadvantage' ? 'bg-rose-600/30 text-rose-200 border border-rose-500/40' : 'text-slate-500'}">Dis (5–6)</button>
             </div>
 
             <!-- Quick Roll Buttons -->
             <div class="flex flex-col gap-1.5">
-              <button id="btn-roll-attack" class="w-full py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-extrabold tracking-wide shadow-md shadow-cyan-600/25 transition">
+              <button type="button" id="btn-roll-attack" class="w-full py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-extrabold tracking-wide shadow-md shadow-cyan-600/25 transition">
                 Roll Attack (${effPool}d6)
               </button>
-              <button id="btn-roll-defense" class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition">
+              <button type="button" id="btn-roll-defense" class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition">
                 Defense Roll (${effPool + 2}d6, 0E &amp; Clear Strain)
               </button>
+              <button type="button" id="btn-open-dice-panel" class="w-full py-2 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition flex items-center justify-center gap-1.5">
+                <span>🎲</span><span>Custom / Any Dice...</span>
+              </button>
             </div>
+          `;
+
+        panel.innerHTML = `
+          <!-- Dice Roller -->
+          <div class="glass-panel rounded-xl p-4 flex flex-col gap-3">
+            ${rollerControlsHtml}
 
             ${resultHtml}
           </div>
@@ -1342,27 +2948,372 @@
           <div class="glass-panel rounded-xl p-4 flex flex-col gap-2.5 flex-1">
             <div class="flex items-center justify-between">
               <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Table Roll &amp; Action Log</h3>
-              <button id="btn-clear-log" class="text-[11px] text-slate-500 hover:text-slate-300">Clear</button>
+              ${lockedChar ? '' : '<button type="button" id="btn-clear-log" class="text-[11px] text-slate-500 hover:text-slate-300">Clear</button>'}
             </div>
-            <div class="flex flex-col gap-1.5 max-h-80 overflow-y-auto pr-1">${logHtml}</div>
+            <div id="combat-log-list" class="flex flex-col gap-1.5 max-h-80 overflow-y-auto pr-1">${logHtml}</div>
           </div>
         `;
       }
 
       function render() {
+        if (lockedChar && CHARACTERS[lockedChar]) {
+          state.activeView = 'character';
+          state.activeChar = lockedChar;
+        }
+        const uniEl = document.getElementById('universal-skills-list');
+        const logEl = document.getElementById('combat-log-list');
+        const uniScroll = uniEl ? uniEl.scrollTop : 0;
+        const logScroll = logEl ? logEl.scrollTop : 0;
+
+        // Preserve focus & cursor if GM is actively editing an enemy card input during a remote poll
+        let focusedEnemyInput = null;
+        const activeEl = document.activeElement;
+        if (activeEl && activeEl.dataset && activeEl.dataset.enemyField && activeEl.dataset.enemyId) {
+          focusedEnemyInput = {
+            enemyId: activeEl.dataset.enemyId,
+            field: activeEl.dataset.enemyField,
+            selStart: typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null,
+            selEnd: typeof activeEl.selectionEnd === 'number' ? activeEl.selectionEnd : null
+          };
+        }
+
+        const isEncounterView = !lockedChar && state.activeView === 'encounter';
+        const leftEl = document.getElementById('left-panel');
+        const centerEl = document.getElementById('center-panel');
+        if (leftEl) leftEl.classList.toggle('hidden', isEncounterView);
+        if (centerEl) centerEl.classList.toggle('hidden', isEncounterView);
+
+        renderHeaderMode();
         renderTabs();
-        renderLeftPanel();
-        renderCenterPanel();
+        renderEncounterPanel();
+        if (!isEncounterView) {
+          renderLeftPanel();
+          renderCenterPanel();
+        }
         renderRightPanel();
+
+        const nextUniEl = document.getElementById('universal-skills-list');
+        const nextLogEl = document.getElementById('combat-log-list');
+        if (nextUniEl && uniScroll > 0) nextUniEl.scrollTop = uniScroll;
+        if (nextLogEl && logScroll > 0) nextLogEl.scrollTop = logScroll;
+
+        if (focusedEnemyInput && isEncounterView) {
+          const restored = document.querySelector(
+            `#encounter-panel [data-enemy-id="${CSS.escape(focusedEnemyInput.enemyId)}"][data-enemy-field="${CSS.escape(focusedEnemyInput.field)}"]`
+          );
+          if (restored) {
+            restored.focus();
+            if (focusedEnemyInput.selStart !== null && typeof restored.setSelectionRange === 'function') {
+              try {
+                restored.setSelectionRange(focusedEnemyInput.selStart, focusedEnemyInput.selEnd);
+              } catch (e) {}
+            }
+          }
+        }
       }
 
-      // Global Event Delegation
+      function refreshEnemyCardRollButtonsDom(foe) {
+        if (!foe) return;
+        const labels = { atk: 'Attack', def: 'Defend', weak: 'Weak' };
+        ['atk', 'def', 'weak'].forEach(pk => {
+          const btn = document.querySelector(`#encounter-panel [data-enemy-id="${CSS.escape(foe.id)}"][data-enemy-roll="${pk}"]`);
+          if (btn) {
+            btn.textContent = `${labels[pk]} (${getEnemyEffectivePool(foe, pk)}d6)`;
+          }
+        });
+      }
+
+      // Live Input Listeners for Custom Dice Modal & GM Encounter Cards
+      document.addEventListener('input', (e) => {
+        const el = e.target;
+        if (!el) return;
+        if (el.id === 'input-dice-formula') {
+          updateDiceModalFromLiveFormulaInput(el.value);
+          return;
+        }
+        if (el.id === 'input-dice-label') {
+          genericDiceState.label = el.value;
+          return;
+        }
+        if (el.id === 'input-dice-actor') {
+          genericDiceState.customActorName = el.value;
+          return;
+        }
+        if (el.id === 'input-gd-custom-qty') {
+          genericDiceState.newCustomCount = Math.max(1, Math.min(100, parseInt(el.value, 10) || 1));
+          return;
+        }
+        if (el.id === 'input-gd-custom-sides') {
+          genericDiceState.newCustomSides = Math.max(2, Math.min(1000, parseInt(el.value, 10) || 2));
+          return;
+        }
+        if (!lockedChar && el.dataset && el.dataset.enemyField && el.dataset.enemyId) {
+          const foe = state.encounter.find(x => x.id === el.dataset.enemyId);
+          if (!foe) return;
+          const field = el.dataset.enemyField;
+          if (field === 'name') {
+            foe.name = el.value;
+          } else if (field === 'note') {
+            foe.note = el.value;
+          } else if (field === 'maxInjury') {
+            foe.maxInjury = Math.max(1, Math.min(99, parseInt(el.value, 10) || 1));
+          } else if (field === 'atk' || field === 'def' || field === 'weak') {
+            foe[field] = Math.max(1, Math.min(30, parseInt(el.value, 10) || 1));
+            refreshEnemyCardRollButtonsDom(foe);
+          }
+          saveState();
+          scheduleEncounterSync();
+        }
+      });
+
+      document.addEventListener('change', (e) => {
+        const el = e.target;
+        if (!el || lockedChar) return;
+        if (el.dataset && el.dataset.enemyField === 'maxInjury' && el.dataset.enemyId) {
+          saveState();
+          syncEncounter();
+          renderEncounterPanel();
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (targetModalState.open) {
+            targetModalState.open = false;
+            renderTargetModal();
+          } else if (diceModalOpen) {
+            diceModalOpen = false;
+            renderDiceModal();
+          } else if (syncModalOpen) {
+            syncModalOpen = false;
+            renderSyncModal();
+          }
+          return;
+        }
+        if (e.key === 'Enter' && diceModalOpen) {
+          const el = e.target;
+          if (el && (el.id === 'input-dice-formula' || el.id === 'input-dice-label' || el.id === 'input-dice-actor')) {
+            e.preventDefault();
+            executeGenericRoll();
+          } else if (el && (el.id === 'input-gd-custom-qty' || el.id === 'input-gd-custom-sides')) {
+            e.preventDefault();
+            const addBtn = document.getElementById('btn-gd-add-custom');
+            if (addBtn) addBtn.click();
+          }
+        }
+      });
+
+      // Unified Global Event Delegation
       document.addEventListener('click', (e) => {
+        // Close modals on backdrop click
+        if (e.target && e.target.id === 'sync-modal') {
+          syncModalOpen = false;
+          renderSyncModal();
+          return;
+        }
+        if (e.target && e.target.id === 'dice-modal') {
+          diceModalOpen = false;
+          renderDiceModal();
+          return;
+        }
+        if (e.target && e.target.id === 'target-modal') {
+          targetModalState.open = false;
+          renderTargetModal();
+          return;
+        }
+
         const target = e.target.closest('button');
         if (!target) return;
 
-        // Character Tab Switch
+        // Ally Target Picker Modal Controls
+        if (target.id === 'btn-close-target') {
+          targetModalState.open = false;
+          renderTargetModal();
+          return;
+        }
+        if (target.dataset.tpTier) {
+          targetModalState.tierCost = parseInt(target.dataset.tpTier, 10) || 1;
+          renderTargetModal();
+          return;
+        }
+        if (target.dataset.tpWendigo) {
+          targetModalState.wendigoPay = target.dataset.tpWendigo;
+          renderTargetModal();
+          return;
+        }
+        if (target.dataset.tpCast) {
+          executeTargetedSupport(target.dataset.tpCast);
+          return;
+        }
+
+        // GM-Only Encounter Tab Switch & Encounter Board Controls
+        if (target.id === 'btn-select-encounter') {
+          if (lockedChar) return;
+          state.activeView = 'encounter';
+          saveState();
+          render();
+          return;
+        }
+        if (target.dataset.spawnEnemy) {
+          if (lockedChar) return;
+          spawnPresetEnemy(target.dataset.spawnEnemy);
+          return;
+        }
+        if (target.id === 'btn-toggle-house-wins') {
+          if (lockedChar) return;
+          state.houseWinsActive = !state.houseWinsActive;
+          saveState();
+          syncHouseWinsActive();
+          render();
+          showToast(
+            state.houseWinsActive
+              ? 'House Always Wins ON: Enemy rolls now count Wins on 5–6 (Disadvantage).'
+              : 'House Always Wins OFF: Enemy rolls back to standard 4–6 Wins.',
+            'info'
+          );
+          return;
+        }
+        if (target.id === 'btn-clear-encounter') {
+          if (lockedChar) return;
+          if (!clearEncounterConfirmTimer) {
+            target.textContent = 'Confirm Clear?';
+            target.classList.add('bg-rose-700', 'text-white', 'border-rose-400');
+            clearEncounterConfirmTimer = setTimeout(() => {
+              clearEncounterConfirmTimer = null;
+              const btn = document.getElementById('btn-clear-encounter');
+              if (btn) {
+                btn.textContent = 'Clear Encounter';
+                btn.classList.remove('bg-rose-700', 'text-white', 'border-rose-400');
+              }
+            }, 3000);
+            return;
+          }
+          clearTimeout(clearEncounterConfirmTimer);
+          clearEncounterConfirmTimer = null;
+          state.encounter = [];
+          saveState();
+          syncEncounter();
+          render();
+          showToast('Encounter board cleared (PC sheets untouched).', 'info');
+          return;
+        }
+        if (target.dataset.enemyDup) {
+          if (lockedChar) return;
+          duplicateEnemy(target.dataset.enemyDup);
+          return;
+        }
+        if (target.dataset.enemyRem) {
+          if (lockedChar) return;
+          state.encounter = state.encounter.filter(x => x.id !== target.dataset.enemyRem);
+          saveState();
+          syncEncounter();
+          render();
+          return;
+        }
+        if (target.dataset.monarchLimb) {
+          if (lockedChar) return;
+          spawnPresetEnemy('limb');
+          showToast('Spawned Severed Limb onto the Encounter board!', 'warn');
+          return;
+        }
+        if (target.dataset.monarchPhase2) {
+          if (lockedChar) return;
+          const foe = state.encounter.find(x => x.id === target.dataset.monarchPhase2);
+          if (foe) {
+            foe.dr = 1;
+            saveState();
+            syncEncounter();
+            render();
+            showToast(`${foe.name} entered Phase 2 — DR dropped to 1!`, 'warn');
+          }
+          return;
+        }
+        if (target.dataset.enemySetInj && target.dataset.enemyId) {
+          if (lockedChar) return;
+          const foe = state.encounter.find(x => x.id === target.dataset.enemyId);
+          if (foe) {
+            const val = parseInt(target.dataset.enemySetInj, 10) || 0;
+            foe.injury = foe.injury === val ? Math.max(0, val - 1) : val;
+            saveState();
+            syncEncounter();
+            render();
+          }
+          return;
+        }
+        if (target.dataset.enemyInjDelta && target.dataset.enemyId) {
+          if (lockedChar) return;
+          const foe = state.encounter.find(x => x.id === target.dataset.enemyId);
+          if (foe) {
+            const delta = parseInt(target.dataset.enemyInjDelta, 10) || 0;
+            foe.injury = Math.max(0, Math.min(foe.maxInjury + 10, foe.injury + delta));
+            saveState();
+            syncEncounter();
+            render();
+          }
+          return;
+        }
+        if (target.dataset.enemyDrDelta && target.dataset.enemyId) {
+          if (lockedChar) return;
+          const foe = state.encounter.find(x => x.id === target.dataset.enemyId);
+          if (foe) {
+            const delta = parseInt(target.dataset.enemyDrDelta, 10) || 0;
+            foe.dr = Math.max(0, foe.dr + delta);
+            saveState();
+            syncEncounter();
+            render();
+          }
+          return;
+        }
+        if (target.dataset.enemyArmorDelta && target.dataset.enemyId) {
+          if (lockedChar) return;
+          const foe = state.encounter.find(x => x.id === target.dataset.enemyId);
+          if (foe) {
+            const delta = parseInt(target.dataset.enemyArmorDelta, 10) || 0;
+            foe.armor = Math.max(0, foe.armor + delta);
+            saveState();
+            syncEncounter();
+            render();
+          }
+          return;
+        }
+        if (target.dataset.enemyModDelta && target.dataset.enemyId) {
+          if (lockedChar) return;
+          const foe = state.encounter.find(x => x.id === target.dataset.enemyId);
+          if (foe) {
+            const delta = parseInt(target.dataset.enemyModDelta, 10) || 0;
+            foe.mod = Math.max(-10, Math.min(15, (foe.mod || 0) + delta));
+            saveState();
+            syncEncounter();
+            render();
+          }
+          return;
+        }
+        if (target.dataset.enemyStatus && target.dataset.enemyId) {
+          if (lockedChar) return;
+          const foe = state.encounter.find(x => x.id === target.dataset.enemyId);
+          if (foe) {
+            const sk = target.dataset.enemyStatus;
+            foe.statuses = foe.statuses || {};
+            foe.statuses[sk] = !foe.statuses[sk];
+            saveState();
+            syncEncounter();
+            render();
+          }
+          return;
+        }
+        if (target.dataset.enemyRoll && target.dataset.enemyId) {
+          if (lockedChar) return;
+          executeEnemyRoll(target.dataset.enemyId, target.dataset.enemyRoll);
+          return;
+        }
+
+        // Character Tab Switch (blocked if player link is locked to a specific character)
         if (target.dataset.selectChar) {
+          if (lockedChar && target.dataset.selectChar !== lockedChar) {
+            showToast(`Your link is locked to ${CHARACTERS[lockedChar].name}'s character sheet.`, 'warn');
+            return;
+          }
+          state.activeView = 'character';
           state.activeChar = target.dataset.selectChar;
           state.customMod = 0;
           saveState();
@@ -1386,6 +3337,92 @@
           return;
         }
 
+        // Custom / Generic Dice Modal Controls
+        if (target.id === 'btn-open-dice' || target.id === 'btn-open-dice-panel') {
+          diceModalOpen = true;
+          renderDiceModal();
+          return;
+        }
+        if (target.id === 'btn-close-dice') {
+          diceModalOpen = false;
+          renderDiceModal();
+          return;
+        }
+        if (target.dataset.gdAdd || target.dataset.gdInc) {
+          if (!syncFormulaInputBeforeStepper()) return;
+          const sides = parseInt(target.dataset.gdAdd || target.dataset.gdInc, 10);
+          genericDiceState.counts[sides] = Math.min(100, (genericDiceState.counts[sides] || 0) + 1);
+          renderDiceModal();
+          return;
+        }
+        if (target.dataset.gdDec) {
+          if (!syncFormulaInputBeforeStepper()) return;
+          const sides = parseInt(target.dataset.gdDec, 10);
+          genericDiceState.counts[sides] = Math.max(0, (genericDiceState.counts[sides] || 0) - 1);
+          renderDiceModal();
+          return;
+        }
+        if (target.id === 'btn-gd-clear') {
+          STANDARD_DICE.forEach(s => { genericDiceState.counts[s] = 0; });
+          genericDiceState.customDice = [];
+          genericDiceState.modifier = 0;
+          genericDiceState.rawFormulaOverride = null;
+          renderDiceModal();
+          return;
+        }
+        if (target.id === 'btn-gd-add-custom') {
+          if (!syncFormulaInputBeforeStepper()) return;
+          const qty = Math.max(1, Math.min(100, parseInt(genericDiceState.newCustomCount, 10) || 1));
+          const sides = Math.max(2, Math.min(1000, parseInt(genericDiceState.newCustomSides, 10) || 3));
+          if (Object.prototype.hasOwnProperty.call(genericDiceState.counts, sides)) {
+            genericDiceState.counts[sides] = Math.min(100, (genericDiceState.counts[sides] || 0) + qty);
+          } else {
+            const existing = genericDiceState.customDice.find(x => x.sides === sides);
+            if (existing) existing.count = Math.min(100, existing.count + qty);
+            else genericDiceState.customDice.push({ sides, count: qty });
+          }
+          renderDiceModal();
+          return;
+        }
+        if (target.dataset.gdRemCustom !== undefined) {
+          if (!syncFormulaInputBeforeStepper()) return;
+          const idx = parseInt(target.dataset.gdRemCustom, 10);
+          genericDiceState.customDice.splice(idx, 1);
+          renderDiceModal();
+          return;
+        }
+        if (target.id === 'btn-gd-mod-minus') {
+          if (!syncFormulaInputBeforeStepper()) return;
+          genericDiceState.modifier -= 1;
+          renderDiceModal();
+          return;
+        }
+        if (target.id === 'btn-gd-mod-plus') {
+          if (!syncFormulaInputBeforeStepper()) return;
+          genericDiceState.modifier += 1;
+          renderDiceModal();
+          return;
+        }
+        if (target.dataset.gdActor) {
+          if (lockedChar) return;
+          const fi = document.getElementById('input-dice-formula');
+          if (fi && fi.value !== formatGenericFormula()) genericDiceState.rawFormulaOverride = fi.value;
+          genericDiceState.actorMode = target.dataset.gdActor;
+          renderDiceModal();
+          return;
+        }
+        if (target.dataset.gdEval) {
+          const fi = document.getElementById('input-dice-formula');
+          if (fi && fi.value !== formatGenericFormula()) genericDiceState.rawFormulaOverride = fi.value;
+          genericDiceState.evalMode = target.dataset.gdEval;
+          renderDiceModal();
+          return;
+        }
+        if (target.id === 'btn-gd-roll') {
+          executeGenericRoll();
+          return;
+        }
+
         // Sync Modal Controls
         if (target.id === 'btn-open-sync') {
           syncModalOpen = true;
@@ -1397,41 +3434,52 @@
           renderSyncModal();
           return;
         }
+        if (target.id === 'btn-player-reconnect') {
+          if (syncConfig.dbUrl) {
+            connectRoom(syncConfig.dbUrl, syncConfig.roomCode || 'EVC-BRONZE');
+          }
+          return;
+        }
         if (target.id === 'btn-connect-sync') {
+          if (lockedChar) return;
           const urlInput = document.getElementById('input-db-url');
           const roomInput = document.getElementById('input-room-code');
           connectRoom(urlInput ? urlInput.value : '', roomInput ? roomInput.value : 'EVC-BRONZE');
           return;
         }
         if (target.id === 'btn-disconnect-sync') {
+          if (lockedChar) return;
           disconnectRoom();
           return;
         }
         if (target.id === 'btn-push-sync') {
+          if (lockedChar) return;
           pushFullRoom().then(() => showToast('Pushed local state to Live Room!', 'success'));
           return;
         }
         if (target.dataset.copyLink !== undefined) {
+          if (lockedChar) return;
           const cid = target.dataset.copyLink;
-          const label = cid ? CHARACTERS[cid].name : 'GM / All Tabs';
+          const label = cid ? `${CHARACTERS[cid].name} (Locked)` : 'GM Master';
           copyText(buildShareLink(cid), label);
           return;
         }
 
-        // Roll Mode
+        // Roll Mode (local to player tab so one player's Disadvantage doesn't overwrite teammates)
         if (target.dataset.rollMode) {
           state.rollMode = target.dataset.rollMode;
           saveState();
-          syncRollMode();
           render();
           return;
         }
 
-        const ch = CHARACTERS[state.activeChar];
-        const cs = state.chars[state.activeChar];
+        const activeId = lockedChar || state.activeChar;
+        const ch = CHARACTERS[activeId];
+        const cs = state.chars[activeId];
 
-        // Global Top Bar Actions
+        // Global Top Bar Actions (GM Only — blocked on character-locked player links)
         if (target.id === 'btn-start-combat') {
+          if (lockedChar) return;
           Object.values(state.chars).forEach(c => {
             c.energy = Math.min(2, c.maxEnergy);
             c.energySpentThisTurn = 0;
@@ -1444,31 +3492,36 @@
             c.loanUsed = false;
           });
           state.rollMode = 'normal';
+          state.houseWinsActive = false;
           addLog('GM', 'New Combat Started — all PCs set to 2 Energy.', 'info');
           showToast('Combat started! All PCs set to 2 Energy.', 'info');
           saveState();
           syncAllChars();
-          syncRollMode();
+          syncHouseWinsActive();
           render();
           return;
         }
 
         if (target.id === 'btn-new-turn') {
+          if (lockedChar) return;
           Object.values(state.chars).forEach(c => {
             c.energy = Math.min(c.maxEnergy, c.energy + 2);
             c.energySpentThisTurn = 0;
             c.painSuppressed = false;
           });
+          state.houseWinsActive = false;
           addLog('GM', 'New Turn — all PCs regenerated +2 Energy (up to current Max).', 'success');
           showToast('New Turn: +2 Energy to all PCs!', 'success');
           saveState();
           syncAllChars();
+          syncHouseWinsActive();
           render();
           return;
         }
 
         if (target.id === 'btn-post-combat') {
-          let healedSummary = [];
+          if (lockedChar) return;
+          const healedSummary = [];
           Object.keys(state.chars).forEach(k => {
             const c = state.chars[k];
             if (c.injury > 0) {
@@ -1476,6 +3529,7 @@
               c.injury = Math.max(0, c.injury - healAmt);
               healedSummary.push(`${CHARACTERS[k].name} -${healAmt}`);
             }
+            c.collateralStrain = 0;
             c.triageCleared = 0;
             c.painSuppressed = false;
             c.tempArmor = 0;
@@ -1484,17 +3538,40 @@
             c.strUsed = false;
             c.loanUsed = false;
           });
+          state.houseWinsActive = false;
           const msg = healedSummary.length ? `Post-Combat Heal (half rounded down, min 1): ${healedSummary.join(', ')}.` : 'Post-Combat: No PCs had Injury to heal.';
           addLog('GM', msg, 'success');
           showToast(msg, 'success');
           saveState();
           syncAllChars();
+          syncHouseWinsActive();
           render();
           return;
         }
 
         if (target.id === 'btn-reset-mission') {
+          if (lockedChar) return;
+          if (!resetConfirmTimer) {
+            target.textContent = 'Confirm Reset?';
+            target.classList.add('bg-rose-700', 'text-white', 'border-rose-400');
+            resetConfirmTimer = setTimeout(() => {
+              resetConfirmTimer = null;
+              const btn = document.getElementById('btn-reset-mission');
+              if (btn) {
+                btn.textContent = 'Reset Mission';
+                btn.classList.remove('bg-rose-700', 'text-white', 'border-rose-400');
+              }
+            }, 3000);
+            return;
+          }
+          clearTimeout(resetConfirmTimer);
+          resetConfirmTimer = null;
+          target.textContent = 'Reset Mission';
+          target.classList.remove('bg-rose-700', 'text-white', 'border-rose-400');
+
+          const keepChar = state.activeChar;
           state = createDefaultState();
+          state.activeChar = keepChar;
           addLog('GM', 'Mission Reset — all PCs restored to 0 Injury, 5 Max Energy, 0 Strain, and full gear.', 'info');
           showToast('Mission fully reset!', 'info');
           saveState();
@@ -1506,20 +3583,23 @@
         // Energy Controls
         if (target.dataset.setEnergy) {
           const val = parseInt(target.dataset.setEnergy, 10);
-          cs.energy = Math.min(cs.maxEnergy, val);
+          cs.energy = cs.energy === val ? val - 1 : Math.min(cs.maxEnergy, val);
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
         if (target.id === 'btn-energy-minus') {
           cs.energy = Math.max(0, cs.energy - 1);
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
         if (target.id === 'btn-energy-plus') {
           cs.energy = Math.min(cs.maxEnergy, cs.energy + 1);
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
@@ -1530,12 +3610,14 @@
           cs.injury = cs.injury === val ? val - 1 : val;
           if (ch.id === 'buck' && cs.injury >= 3) cs.wendigoFlare = true;
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
         if (target.id === 'btn-injury-minus') {
           cs.injury = Math.max(0, cs.injury - 1);
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
@@ -1543,6 +3625,7 @@
           cs.injury = Math.min(ch.injuryMax + 2, cs.injury + 1);
           if (ch.id === 'buck' && cs.injury >= 3) cs.wendigoFlare = true;
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
@@ -1551,12 +3634,14 @@
         if (target.id === 'btn-armor-minus') {
           cs.tempArmor = Math.max(0, cs.tempArmor - 1);
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
         if (target.id === 'btn-armor-plus') {
           cs.tempArmor += 1;
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
@@ -1564,13 +3649,14 @@
         // Pain Suppression & Field Triage
         if (target.id === 'btn-pain-supp') {
           if (!cs.painSuppressed) {
-            if (!spendEnergy(state.activeChar, 1, 'Pain Suppression (Play Reaction)')) return;
+            if (!spendEnergy(activeId, 1, 'Pain Suppression (Play Reaction)')) return;
             cs.painSuppressed = true;
             showToast('Pain Suppression active (-2d6 Injury penalty negated for 1 round).', 'info');
           } else {
             cs.painSuppressed = false;
           }
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
@@ -1578,6 +3664,7 @@
         if (target.id === 'btn-triage-cycle') {
           cs.triageCleared = cs.triageCleared === 0 ? 2 : cs.triageCleared === 2 ? 4 : 0;
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
@@ -1595,8 +3682,10 @@
           if (cs.strain > 0) {
             addLog(ch.name, `Cleared ${cs.strain} Strain Charge${cs.strain === 1 ? '' : 's'}.`, 'success');
             cs.strain = 0;
+            cs.collateralStrain = 0;
             showToast('Strain Charges cleared.', 'success');
             saveState();
+            syncChar(activeId);
             render();
           }
           return;
@@ -1607,6 +3696,7 @@
           const val = parseInt(target.dataset.vexGrenade, 10);
           cs.grenades = cs.grenades === val ? val - 1 : val;
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
@@ -1617,6 +3707,7 @@
           }
           cs.grenades -= 1;
           const gName = target.dataset.throwGrenade;
+          syncChar(activeId);
           executePoolRoll(`Throw ${gName} Grenade (CL 2)`, getEffectivePool(ch, cs));
           return;
         }
@@ -1631,18 +3722,21 @@
         if (target.id === 'btn-toggle-book') {
           cs.bookQuirk = !cs.bookQuirk;
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
         if (target.id === 'btn-toggle-wendigo') {
           cs.wendigoFlare = !cs.wendigoFlare;
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
         if (target.id === 'btn-toggle-str') {
           cs.strUsed = !cs.strUsed;
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
@@ -1660,20 +3754,33 @@
               showToast("Devil's Loan already used this encounter!", 'warn');
               return;
             }
+            if (cs.energy >= cs.maxEnergy) {
+              showToast('Already at Max Energy — spend Energy first before taking Devil\'s Loan!', 'warn');
+              return;
+            }
             cs.loanUsed = true;
-            cs.energy = Math.min(cs.maxEnergy, cs.energy + 2);
+            const gained = Math.min(2, cs.maxEnergy - cs.energy);
+            cs.energy += gained;
             cs.strain += 2;
-            addLog(ch.name, "Devil's Loan (1/Enc): Gained +2 Energy, took 2 non-prunable Strain Charges as collateral.", 'warn');
-            showToast("Devil's Loan: +2 Energy gained, +2 collateral Strain Charges!", 'warn');
+            cs.collateralStrain = (cs.collateralStrain || 0) + 2;
+            addLog(ch.name, `Devil's Loan (1/Enc): Gained +${gained} Energy, took 2 non-prunable Strain Charges as collateral.`, 'warn');
+            showToast(`Devil's Loan: +${gained} Energy gained, +2 locked Strain Charges!`, 'warn');
             saveState();
+            syncChar(activeId);
             render();
             return;
           }
-          if (!spendEnergy(state.activeChar, ab.cost, ab.name)) return;
+          // Route ally-targeting support abilities to the Squad Target Picker
+          if (Object.prototype.hasOwnProperty.call(SUPPORT_ABILITIES, ab.id)) {
+            openTargetPicker(activeId, ab.id);
+            return;
+          }
+          if (!spendEnergy(activeId, ab.cost, ab.name)) return;
           if (ab.id === 'marrow_guard') {
             cs.tempArmor += 2;
-            showToast('Marrow Guard: +2 temp Armor ready if you forgo 1 VL on hit!', 'info');
+            showToast('Marrow Guard: +2 temp Armor added (remove if you don\'t forgo 1 VL on hit).', 'info');
           }
+          syncChar(activeId);
           if (ab.roll === 'attack') {
             executePoolRoll(ab.name, getEffectivePool(ch, cs));
           } else if (ab.roll === 'attack_plus1') {
@@ -1688,18 +3795,23 @@
 
         // Fire Ultimate
         if (target.id === 'btn-fire-ult') {
-          fireUltimate(state.activeChar);
+          fireUltimate(activeId);
           return;
         }
 
         // Use Universal Ability
         if (target.dataset.useUniversal) {
           const name = target.dataset.useUniversal;
+          if (name === 'Energy Transfer') {
+            openTargetPicker(activeId, 'energy_transfer');
+            return;
+          }
           const cost = parseInt(target.dataset.uniCost, 10);
-          if (!spendEnergy(state.activeChar, cost, name)) return;
+          if (!spendEnergy(activeId, cost, name)) return;
           if (name === 'Pain Suppression') cs.painSuppressed = true;
           showToast(`Used ${name} (-${cost} Energy).`, 'info');
           saveState();
+          syncChar(activeId);
           render();
           return;
         }
@@ -1722,35 +3834,23 @@
         if (target.id === 'btn-roll-defense') {
           const hadStrain = cs.strain;
           cs.strain = 0;
-          executePoolRoll('Defense Roll (+2d6)', getEffectivePool(ch, cs) + 2);
+          cs.collateralStrain = 0;
+          syncChar(activeId);
+          const strainNote = hadStrain > 0 ? `(Cleared ${hadStrain} Strain)` : '';
+          executePoolRoll('Defense Roll (+2d6)', getEffectivePool(ch, cs) + 2, null, strainNote);
           if (hadStrain > 0) {
             showToast(`Defense Roll cleared ${hadStrain} Strain Charge${hadStrain === 1 ? '' : 's'}!`, 'success');
           }
           return;
         }
         if (target.id === 'btn-clear-log') {
+          if (lockedChar) return;
           state.log = [];
           saveState();
+          markLocalMutation();
+          pushPath('/log', {});
           render();
           return;
-        }
-      });
-
-      // Sync active character whenever single-char controls change
-      document.addEventListener('click', (e) => {
-        const t = e.target.closest('button');
-        if (!t || !syncConfig.connected) return;
-        const singleCharIds = [
-          'btn-energy-minus', 'btn-energy-plus', 'btn-injury-minus', 'btn-injury-plus',
-          'btn-armor-minus', 'btn-armor-plus', 'btn-pain-supp', 'btn-triage-cycle',
-          'btn-clear-strain', 'btn-toggle-book', 'btn-toggle-wendigo', 'btn-toggle-str',
-          'btn-roll-defense'
-        ];
-        if (singleCharIds.includes(t.id) || t.dataset.setEnergy || t.dataset.setInjury || t.dataset.vexGrenade || t.dataset.throwGrenade || t.dataset.useAbility || t.dataset.useUniversal) {
-          syncChar(state.activeChar);
-        }
-        if (t.id === 'btn-clear-log') {
-          pushPath('/log', {});
         }
       });
 
@@ -1762,7 +3862,10 @@
         const pDb = params.get('db');
         const pRoom = params.get('room');
         if (pChar && CHARACTERS[pChar]) {
+          lockedChar = pChar;
+          state.activeView = 'character';
           state.activeChar = pChar;
+          state.encounter = [];
         }
         if (pDb && pDb.startsWith('https://')) {
           connectRoom(pDb, pRoom || 'EVC-BRONZE');
