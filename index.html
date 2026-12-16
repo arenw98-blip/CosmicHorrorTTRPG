@@ -1,0 +1,1777 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cosmic Blaze TTRPG — Interactive Character Sheets</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #090d16;
+      color: #e2e8f0;
+    }
+    .glass-panel {
+      background: rgba(17, 24, 39, 0.85);
+      border: 1px solid rgba(51, 65, 85, 0.7);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .die-tile {
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .die-tile:hover {
+      transform: translateY(-2px);
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.8); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.2s ease-out forwards;
+    }
+    /* Custom thin scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Live Multiplayer Sync Modal -->
+  <div id="sync-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div id="sync-modal-body" class="glass-panel rounded-2xl max-w-lg w-full p-5 border border-cyan-500/40 max-h-[90vh] overflow-y-auto"></div>
+  </div>
+
+  <!-- Top Navigation & Global Controls -->
+  <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-4 py-3">
+    <div class="max-w-7xl mx-auto flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center font-black text-white text-sm shadow-lg shadow-cyan-500/20">CB</div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">COSMIC BLAZE TTRPG</h1>
+            <p class="text-xs text-slate-400">Bronze EVC Squad • Interactive Sheet &amp; Dice Companion</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btn-open-sync" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-500/50 transition flex items-center gap-1.5"><span id="sync-dot" class="w-2 h-2 rounded-full bg-slate-500"></span><span id="sync-label">Local Mode</span></button>
+          <button id="btn-start-combat" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/25 transition">Start Combat (2E)</button>
+          <button id="btn-new-turn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition">New Turn (+2E)</button>
+          <button id="btn-post-combat" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 transition">Post-Combat Heal</button>
+          <button id="btn-reset-mission" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">Reset Mission</button>
+        </div>
+      </div>
+
+      <!-- Character Tabs -->
+      <nav id="character-tabs" class="flex flex-wrap gap-1.5" role="tablist" aria-label="Player Characters"></nav>
+    </div>
+  </header>
+
+  <!-- Main 3-Column Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <!-- Left Column: Character Stats, Energy, Injury, Strain -->
+    <section id="left-panel" class="lg:col-span-4 flex flex-col gap-4"></section>
+
+    <!-- Center Column: Character Kit & Universal Energy Abilities -->
+    <section id="center-panel" class="lg:col-span-5 flex flex-col gap-4"></section>
+
+    <!-- Right Column: Interactive 4-6 Win Dice Roller & Combat Log -->
+    <section id="right-panel" class="lg:col-span-3 flex flex-col gap-4"></section>
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'cosmic_blaze_sheets_v1';
+      const SYNC_KEY = 'cosmic_blaze_sync_v1';
+
+      let syncConfig = { dbUrl: '', roomCode: 'EVC-BRONZE', connected: false, status: 'local', lastError: '' };
+      let syncInterval = null;
+      let syncModalOpen = false;
+      let isSyncing = false;
+
+      const CHARACTERS = {
+        vex: {
+          id: 'vex',
+          name: 'Vex Draden',
+          player: 'Kellis',
+          archetype: 'Biopunk Quake Vault Hunter / Gunslinger',
+          accent: 'cyan',
+          vocation: 'Vault Hunter / Infiltrator (2)',
+          attrs: { STR: 0, REF: 1, INT: 1 },
+          baseAttack: 7,
+          injuryMax: 5,
+          baseArmor: 0,
+          passives: [
+            { title: 'Drone-Linked Grenade Belt (0 Energy, 3/Mission)', text: 'Inert casings only Vex\'s drone can arm. CL 2 to place; enemies roll CL 3–4 to dive.' },
+            { title: 'Frag / Concussion', text: '2–3 Injury AoE + staggers (-1d6 on targets\' next roll).' },
+            { title: 'Acid / Breacher', text: '1 Injury AoE + strips 2 Armor Points (or -1 DR for 1 round).' },
+            { title: 'Flash / Smoke', text: '0 Injury + blinds enemies (-2d6 for 1 round) or drops smoke (+2d6 Defense).' }
+          ],
+          abilities: [
+            { id: 'ricochet', name: 'Ricochet (Signature)', cost: 1, timing: 'Prep', roll: 'attack', desc: 'Bounces a full 7d6 shot off drone/surfaces to hit up to 2 ranged targets (ignores cover on 2nd). Solo-Boss Mode: +2d6 or ignores 1 DR/Armor.' },
+            { id: 'quake_strafe', name: 'Quake Strafe (1/Turn)', cost: 1, timing: 'Prep', roll: null, desc: 'Vault or slide between cover during a movement half-action without triggering a free melee counter-attack.' },
+            { id: 'drone_airburst', name: 'Drone Airburst', cost: 1, timing: 'Prep', roll: null, desc: 'Drone carries a thrown grenade over the zone—enemies take -1d6 to dodge, and Vex cleanly excludes 1 adjacent ally.' },
+            { id: 'rail_dash', name: 'Rail-Dash', cost: 2, timing: 'Prep', roll: 'attack', desc: 'Kinetic burst to reposition anywhere across the room + gain +1 Victory Level on a flanking shot this turn.' }
+          ],
+          ultimate: {
+            name: 'Kill-Box Prism',
+            cost: 5,
+            desc: 'Fires one 9d6 rail shot between 4 drone prism nodes. Swarm Pattern: full VL to Primary, half VL (rounded down, min 1) to up to 3 Secondary targets. Focused Cage (1–2 targets): +2 VL and ignores 2 DR/Armor. Free arena reposition.'
+          }
+        },
+        rul3tt3: {
+          id: 'rul3tt3',
+          name: 'Rul3tt3',
+          player: 'Jagger',
+          archetype: 'Automaton Gambler (Devil\'s Deal Timeline-Picker)',
+          accent: 'amber',
+          vocation: 'Reality Broker / Gambler (2)',
+          attrs: { STR: 0, REF: 1, INT: 1 },
+          baseAttack: 7,
+          injuryMax: 5,
+          baseArmor: 0,
+          passives: [
+            { title: 'Probability Sight', text: 'Optic array simulates parallel realities, picking the luckiest branch for Persuasion, Deception, and danger-reading.' },
+            { title: 'Servo Reroute', text: 'When using Pain Suppression (1 Energy, Play), locks out damaged joints to negate -2d6 Injury penalty for 1 round.' }
+          ],
+          abilities: [
+            { id: 'triple_sixes', name: "Triple Sixes (Triple 6'$)", cost: 1, timing: 'Prep', roll: 'triple6', desc: 'Roll 3d6: 2 Wins = allies +1d6; 3 Wins = allies +2d6 & +1 Energy; 2 Losses = enemy -1d6; 3 Losses = enemy -2d6 & -1 Armor/DR. Each 6 adds +1 VL/die; 6-6-6 = Devil\'s Payout (all targets).' },
+            { id: 'prune_1', name: 'Prune Timeline (Cleanse)', cost: 1, timing: 'Prep', roll: null, desc: 'Snips a bad-luck branch off one ally (or himself), clearing ALL accumulated Strain Charges.' },
+            { id: 'prune_2', name: 'Prune Timeline (Cleanse + Reroll)', cost: 2, timing: 'Prep', roll: null, desc: 'Clears ALL accumulated Strain Charges on an ally/self AND grants 1 failed-die reroll on their next check.' },
+            { id: 'wager_double', name: "Devil's Wager: Double or Nothing", cost: 2, timing: 'Prep', roll: 'attack', desc: 'Max 1 deal/turn. Call before rolling: on a win, double your Victory Level (max +3 bonus VL); on a loss, take 2 Strain Charges.' },
+            { id: 'wager_swap', name: "Devil's Wager: Timeline Swap", cost: 2, timing: 'Prep', roll: 'attack', desc: 'Max 1 deal/turn. After an opposed roll, swap 1 enemy Win (4–6) with 1 of your Losses (1–3); if you still lose, take 1 Strain Charge.' },
+            { id: 'wager_loan', name: "Devil's Wager: Devil's Loan (1/Enc)", cost: 0, timing: 'Prep', roll: null, desc: 'Max 1 deal/turn. Immediately gain +2 Energy now in exchange for 2 Strain Charges (cannot be cleared by Prune Timeline).' }
+          ],
+          ultimate: {
+            name: 'The House Always Wins',
+            cost: 5,
+            desc: 'For 1 full round, all allies gain Advantage (3–6 = Win) and all enemies suffer Disadvantage (5–6 = Win). Immediately stores one FREE (0 Energy) 6-6-6 Triple Sixes (Devil\'s Payout) for any future turn.'
+          }
+        },
+        satsuki: {
+          id: 'satsuki',
+          name: 'Suisei Satsuki',
+          player: 'Kiko',
+          archetype: 'Eldritch Scholar & Battlefield Manipulator',
+          accent: 'violet',
+          vocation: 'Voidgazer / Eldritch Scholar (2)',
+          attrs: { STR: 0, REF: 0, INT: 2 },
+          baseAttack: 7,
+          injuryMax: 5,
+          baseArmor: 0,
+          passives: [
+            { title: 'The Forbidden Book', text: 'Bound focus for Abyssal Orbs, Tentacle Lash, The Voice, and Cosmic Chaos (Voidgazer checks on eldritch anatomy/entities).' },
+            { title: 'Quirk — The Book Writes Back', text: 'Spending 3+ Energy in one turn, using Ult, or triggering Strain Fallout grants +1d6 Voidgazer/Intimidation, BUT -1d6 mundane Persuasion/calm social for the scene.' }
+          ],
+          abilities: [
+            { id: 'the_voice', name: 'The Voice (Mind Power)', cost: 2, timing: 'Prep', roll: 'attack', desc: '7d6 vs. target INT. 1–2 VL = Confused (-2d6 next roll). 3+ VL = Stunned (must obey a single-word command like DROP, KNEEL, or FREEZE).' },
+            { id: 'tentacle_lash', name: 'Tentacle Lash', cost: 1, timing: 'Prep', roll: 'attack', desc: '7d6 mid-range void lash. On a hit, forgo 1 Victory Level to restrain/pin the target or yank them out of cover.' },
+            { id: 'gravity_tug', name: 'Abyssal Orb — Gravity Tug', cost: 1, timing: 'Prep', roll: 'attack', desc: '7d6 ranged orb. On a hit, drags 1–2 nearby enemies into tight cluster range of the target (setting up Grenades or Melee Cleave).' },
+            { id: 'void_decay', name: 'Abyssal Orb — Void Decay', cost: 2, timing: 'Prep', roll: 'attack', desc: '7d6 corrupting orb. On a hit, erodes 2 Armor Points (or -1 DR for 1 round) and grants the next ally to attack that target +1d6.' }
+          ],
+          ultimate: {
+            name: 'Open the Seventh Page',
+            cost: 5,
+            desc: 'Makes one 9d6 Voidgazer/Mind roll against all enemies in a zone. Losers are Dominated for 1 round (lose turn, -2d6 Defense, or strike nearest ally). Zone becomes Void Terrain (2 Injury ignoring Armor to leave).'
+          }
+        },
+        buck: {
+          id: 'buck',
+          name: 'Buck McWagon',
+          player: 'Kyle',
+          archetype: 'Field Botanist / Medic & Wendigo-Cursed Frontliner',
+          accent: 'emerald',
+          vocation: 'Field Botanist / Medic (2)',
+          attrs: { STR: 1, REF: 0, INT: 1 },
+          baseAttack: 7,
+          injuryMax: 5,
+          baseArmor: 0,
+          passives: [
+            { title: 'Splitting Bone Staff / Sword (0 Energy Cleave)', text: 'His cursed Bone Staff splits into a Bone Sword—Staff for healing/buffing, Sword for combat. 1.0 Fighting Groups: One 7d6 Bone Sword roll engages up to 3 adjacent enemies.' },
+            { title: 'STR Passive (1/Encounter)', text: 'STR +1 lets Buck reduce an incoming attack\'s Victory Level by 1, once per combat encounter.' },
+            { title: 'Quirk — The Wendigo\'s Hunger', text: 'Dropping an enemy in melee or hitting 3+ Injury flares the curse: +1d6 Bone Sword strikes, BUT healing/Staff skills (Field Triage, Botanical Purge) cost +1 extra Energy or 1 Strain Charge.' }
+          ],
+          abilities: [
+            { id: 'field_triage_1', name: 'Field Triage (1–2 Energy)', cost: 1, timing: 'Prep', roll: null, desc: 'Clears -2d6 per Energy of Injury penalties on an ally for the rest of the encounter (until new Injury). Retains actual Injury.' },
+            { id: 'botanical_purge', name: 'Botanical Purge', cost: 1, timing: 'Prep', roll: null, desc: 'Adjacent ally/self: clears ALL accumulated Strain Charges AND cures any physical debuff (prone, staggered, pinned, or poison).' },
+            { id: 'muscle_overcharge_1', name: 'Muscle Overcharge (1E / 2E)', cost: 1, timing: 'Prep', roll: null, desc: 'Full-round boost (all physical attack & defense rolls): 1 Energy = +1d6; 2 Energy = +2d6 AND +1 temporary Injury buffer.' },
+            { id: 'marrow_guard', name: 'Marrow Guard (Bone Sword)', cost: 2, timing: 'Prep', roll: 'attack', desc: '7d6 Bone Sword strike. On a hit, forgo 1 Victory Level to grow +2 temporary Armor Points until next turn.' }
+          ],
+          ultimate: {
+            name: "Wendigo's Marrow",
+            cost: 5,
+            desc: 'ONLY mid-fight real heal: channels his Bone Staff so all allies in range heal 2 real Injury Levels and gain +2d6 Muscle Overcharge, then splits into his Bone Sword for +2 temp Armor and a 9d6 sweep (up to 4 adjacent enemies).'
+          }
+        }
+      };
+
+      const UNIVERSAL_SKILLS = [
+        // Offensive
+        { cat: 'Offensive', name: 'Overcharge Strike (+1d6)', cost: 1, timing: 'Prep', desc: 'Add +1d6 to one attack roll.' },
+        { cat: 'Offensive', name: 'Overcharge Strike (+2d6)', cost: 2, timing: 'Prep', desc: 'Add +2d6 to one attack roll.' },
+        { cat: 'Offensive', name: 'Armor Piercer', cost: 2, timing: 'Prep', desc: 'Ignore up to 2 points of target DR or Armor.' },
+        { cat: 'Offensive', name: 'Double-Tap / Flurry', cost: 2, timing: 'Prep', desc: 'Use 2nd half-action for a second full attack roll (max 1/turn).' },
+        { cat: 'Offensive', name: 'Signature Arc (AoE)', cost: 2, timing: 'Prep', desc: 'Apply one ranged/energy attack to up to 3 clustered foes.' },
+        { cat: 'Offensive', name: 'Crippling Blow', cost: 1, timing: 'Prep', desc: 'Forgo 1 VL on hit to stagger/prone (-1d6 next roll).' },
+        { cat: 'Offensive', name: 'Siphon Strike', cost: 2, timing: 'Prep', desc: 'Convert 1 VL on hit to clear 1 Strain Charge (or +1 temp buffer).' },
+        // Defensive
+        { cat: 'Defensive', name: 'Ablative Barrier', cost: 1, timing: 'Play', desc: 'Reaction: cut incoming Injury by 1 per Energy spent (1–2 Energy).' },
+        { cat: 'Defensive', name: 'Pain Suppression', cost: 1, timing: 'Play', desc: 'Reaction: negate -2d6 Injury penalty for 1 round (or stay up 1 round).' },
+        { cat: 'Defensive', name: 'Energy Ward', cost: 1, timing: 'Play', desc: 'Reaction: +2d6 to resist mind effects, fear, or hazards.' },
+        { cat: 'Defensive', name: 'Guard Ally', cost: 1, timing: 'Play', desc: 'Reaction: intercept an incoming hit aimed at an adjacent ally.' },
+        { cat: 'Defensive', name: 'Phase Dodge', cost: 2, timing: 'Prep', desc: '+2d6 to a Defense Roll and disengage out of melee safely.' },
+        { cat: 'Defensive', name: 'Deflect / Counter-Snap', cost: 2, timing: 'Prep', desc: 'Deal 1 Injury (or knockback) if your Defense Roll wins by 2+.' },
+        // Utility
+        { cat: 'Utility', name: 'Calculated Precision', cost: 1, timing: 'Prep', desc: 'Reroll up to 2 failed dice on a skill check or key action.' },
+        { cat: 'Utility', name: 'Reflex Spike', cost: 1, timing: 'Prep', desc: 'Act first at the top of the Play phase for 1 round.' },
+        { cat: 'Utility', name: 'Swift Surge', cost: 2, timing: 'Prep', desc: 'Gain 1 extra half-action during your 2-part turn.' },
+        { cat: 'Utility', name: 'Environmental Reshape', cost: 1, timing: 'Prep', desc: 'Alter cover/terrain (1–2 Energy) to shift a CL by 1–2.' },
+        { cat: 'Utility', name: 'Team Conduit', cost: 1, timing: 'Prep', desc: 'Project +1d6 Assist to an ally\'s roll from range.' },
+        { cat: 'Utility', name: 'Energy Transfer', cost: 1, timing: 'Prep', desc: 'Channel 1–2 Energy from your pool to an adjacent ally.' },
+        { cat: 'Utility', name: 'Resonance Ping', cost: 1, timing: 'Prep', desc: 'Lower Investigation/Perception CL by 1 or scan enemy defenses.' }
+      ];
+
+      function createDefaultCharState(id) {
+        return {
+          energy: 2,
+          maxEnergy: 5,
+          energySpentThisTurn: 0,
+          injury: 0,
+          strain: 0,
+          tempArmor: 0,
+          painSuppressed: false,
+          triageCleared: 0, // 0, 2, or 4
+          // Character specific flags
+          grenades: id === 'vex' ? 3 : 0,
+          stored666: false,
+          loanUsed: false,
+          bookQuirk: false,
+          wendigoFlare: false,
+          strUsed: false
+        };
+      }
+
+      function createDefaultState() {
+        return {
+          activeChar: 'vex',
+          centerTab: 'kit', // 'kit' | 'universal'
+          universalFilter: 'All',
+          rollMode: 'normal', // 'normal' (4-6) | 'advantage' (3-6) | 'disadvantage' (5-6)
+          customMod: 0,
+          lastRoll: null,
+          log: [],
+          chars: {
+            vex: createDefaultCharState('vex'),
+            rul3tt3: createDefaultCharState('rul3tt3'),
+            satsuki: createDefaultCharState('satsuki'),
+            buck: createDefaultCharState('buck')
+          }
+        };
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return createDefaultState();
+          const parsed = JSON.parse(raw);
+          const def = createDefaultState();
+          return {
+            ...def,
+            ...parsed,
+            chars: {
+              vex: { ...def.chars.vex, ...(parsed.chars && parsed.chars.vex) },
+              rul3tt3: { ...def.chars.rul3tt3, ...(parsed.chars && parsed.chars.rul3tt3) },
+              satsuki: { ...def.chars.satsuki, ...(parsed.chars && parsed.chars.satsuki) },
+              buck: { ...def.chars.buck, ...(parsed.chars && parsed.chars.buck) }
+            }
+          };
+        } catch (e) {
+          return createDefaultState();
+        }
+      }
+
+      let state = loadState();
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          // Ignore storage errors in restricted environments
+        }
+      }
+
+      function saveSyncConfig() {
+        try {
+          localStorage.setItem(SYNC_KEY, JSON.stringify({ dbUrl: syncConfig.dbUrl, roomCode: syncConfig.roomCode }));
+        } catch (e) {}
+      }
+
+      function loadSyncConfig() {
+        try {
+          const raw = localStorage.getItem(SYNC_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed.dbUrl) syncConfig.dbUrl = parsed.dbUrl;
+            if (parsed.roomCode) syncConfig.roomCode = parsed.roomCode;
+          }
+        } catch (e) {}
+      }
+
+      function normalizeDbUrl(url) {
+        return (url || '').trim().replace(/\/+$/, '');
+      }
+
+      function sanitizeRoom(room) {
+        return (room || 'EVC-BRONZE').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'EVC-BRONZE';
+      }
+
+      function roomEndpoint(subpath = '') {
+        const base = normalizeDbUrl(syncConfig.dbUrl);
+        const room = sanitizeRoom(syncConfig.roomCode);
+        return `${base}/rooms/${room}${subpath}.json`;
+      }
+
+      async function pushPath(subpath, payload, method = 'PUT') {
+        if (!syncConfig.connected || !syncConfig.dbUrl) return;
+        try {
+          const res = await fetch(roomEndpoint(subpath), {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          syncConfig.status = 'live';
+          syncConfig.lastError = '';
+        } catch (err) {
+          syncConfig.status = 'error';
+          syncConfig.lastError = err.message || 'Network error';
+          updateSyncBadge();
+        }
+      }
+
+      function syncChar(charId) {
+        pushPath(`/chars/${charId}`, state.chars[charId]);
+      }
+
+      function syncAllChars() {
+        pushPath('/chars', state.chars);
+      }
+
+      function syncRollMode() {
+        pushPath('/rollMode', state.rollMode);
+      }
+
+      function syncLastRoll() {
+        pushPath('/lastRoll', state.lastRoll);
+      }
+
+      function syncLogEntry(entry) {
+        pushPath('/log', entry, 'POST');
+      }
+
+      async function pollRoom() {
+        if (!syncConfig.connected || !syncConfig.dbUrl || isSyncing) return;
+        isSyncing = true;
+        try {
+          const res = await fetch(roomEndpoint());
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          syncConfig.status = 'live';
+          syncConfig.lastError = '';
+          if (data && typeof data === 'object') {
+            if (data.chars) {
+              Object.keys(state.chars).forEach(k => {
+                if (data.chars[k]) {
+                  state.chars[k] = { ...createDefaultCharState(k), ...data.chars[k] };
+                }
+              });
+            }
+            if (data.rollMode) state.rollMode = data.rollMode;
+            if (data.lastRoll) state.lastRoll = data.lastRoll;
+            if (data.log && typeof data.log === 'object') {
+              const entries = Object.values(data.log).filter(Boolean);
+              entries.sort((a, b) => (b.id || 0) - (a.id || 0));
+              state.log = entries.slice(0, 40);
+            }
+            saveState();
+            render();
+          } else {
+            // Room is empty: initialize it with our current state
+            await pushFullRoom();
+          }
+        } catch (err) {
+          syncConfig.status = 'error';
+          syncConfig.lastError = err.message || 'Connection failed';
+        } finally {
+          isSyncing = false;
+          updateSyncBadge();
+        }
+      }
+
+      async function pushFullRoom() {
+        const logObj = {};
+        state.log.forEach((entry, i) => {
+          const key = `init_${Date.now()}_${i}`;
+          logObj[key] = entry;
+        });
+        await pushPath('', {
+          chars: state.chars,
+          rollMode: state.rollMode,
+          lastRoll: state.lastRoll,
+          log: logObj
+        }, 'PUT');
+      }
+
+      async function connectRoom(dbUrl, roomCode) {
+        const cleanUrl = normalizeDbUrl(dbUrl);
+        if (!cleanUrl.startsWith('https://')) {
+          showToast('Database URL must start with https:// (e.g., https://your-app.firebaseio.com)', 'danger');
+          return;
+        }
+        syncConfig.dbUrl = cleanUrl;
+        syncConfig.roomCode = sanitizeRoom(roomCode);
+        syncConfig.connected = true;
+        syncConfig.status = 'connecting';
+        syncConfig.lastError = '';
+        saveSyncConfig();
+        updateSyncBadge();
+
+        if (syncInterval) {
+          clearInterval(syncInterval);
+          syncInterval = null;
+        }
+        await pollRoom();
+        if (syncConfig.status === 'live') {
+          syncInterval = setInterval(pollRoom, 1800);
+          showToast(`Connected to Live Room: ${syncConfig.roomCode}`, 'success');
+        } else {
+          syncConfig.connected = false;
+          showToast(`Could not connect: ${syncConfig.lastError}`, 'danger');
+        }
+        renderSyncModal();
+        updateSyncBadge();
+      }
+
+      function disconnectRoom() {
+        if (syncInterval) {
+          clearInterval(syncInterval);
+          syncInterval = null;
+        }
+        syncConfig.connected = false;
+        syncConfig.status = 'local';
+        syncConfig.lastError = '';
+        updateSyncBadge();
+        renderSyncModal();
+        showToast('Disconnected — switched to Local Mode.', 'info');
+      }
+
+      function copyText(text, label) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => {
+            showToast(`Copied ${label} link!`, 'success');
+          }).catch(() => fallbackCopy(text, label));
+        } else {
+          fallbackCopy(text, label);
+        }
+      }
+
+      function fallbackCopy(text, label) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast(`Copied ${label} link!`, 'success');
+        } catch (e) {
+          showToast('Copy failed — please select and copy manually.', 'warn');
+        }
+        document.body.removeChild(ta);
+      }
+
+      function buildShareLink(charId = '') {
+        const base = window.location.origin && window.location.origin !== 'null'
+          ? window.location.origin + window.location.pathname
+          : 'https://YOUR-USERNAME.github.io/cosmic_blaze_sheets.html';
+        const params = new URLSearchParams();
+        params.set('db', syncConfig.dbUrl);
+        params.set('room', syncConfig.roomCode);
+        if (charId) params.set('char', charId);
+        return `${base}?${params.toString()}`;
+      }
+
+      function updateSyncBadge() {
+        const dot = document.getElementById('sync-dot');
+        const label = document.getElementById('sync-label');
+        if (!dot || !label) return;
+        if (syncConfig.status === 'live') {
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+          label.textContent = `Live: ${syncConfig.roomCode}`;
+        } else if (syncConfig.status === 'connecting') {
+          dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+          label.textContent = 'Connecting...';
+        } else if (syncConfig.status === 'error') {
+          dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+          label.textContent = 'Sync Error';
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+          label.textContent = 'Local Mode';
+        }
+      }
+
+      function renderSyncModal() {
+        const modal = document.getElementById('sync-modal');
+        const body = document.getElementById('sync-modal-body');
+        if (!modal || !body) return;
+        if (!syncModalOpen) {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          return;
+        }
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        const shareSection = syncConfig.connected ? `
+          <div class="mt-4 pt-4 border-t border-slate-800">
+            <div class="text-xs font-bold uppercase tracking-wider text-emerald-300 mb-2">1-Click Player Invite Links</div>
+            <p class="text-[11px] text-slate-400 mb-2.5">Once hosted on GitHub Pages, send each player their direct link—it auto-connects them to <strong class="text-white">${syncConfig.roomCode}</strong> on their character tab.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <button data-copy-link="" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-cyan-200 text-left flex justify-between items-center"><span>GM / All Tabs</span><span class="text-[10px] text-slate-400">Copy</span></button>
+              <button data-copy-link="vex" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-cyan-200 text-left flex justify-between items-center"><span>Vex Draden (Kellis)</span><span class="text-[10px] text-slate-400">Copy</span></button>
+              <button data-copy-link="rul3tt3" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-amber-200 text-left flex justify-between items-center"><span>Rul3tt3 (Jagger)</span><span class="text-[10px] text-slate-400">Copy</span></button>
+              <button data-copy-link="satsuki" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-violet-200 text-left flex justify-between items-center"><span>Suisei Satsuki (Kiko)</span><span class="text-[10px] text-slate-400">Copy</span></button>
+              <button data-copy-link="buck" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-200 text-left flex justify-between items-center sm:col-span-2"><span>Buck McWagon (Kyle)</span><span class="text-[10px] text-slate-400">Copy</span></button>
+            </div>
+          </div>
+        ` : '';
+
+        body.innerHTML = `
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-base font-bold text-white">Live Multiplayer Sync (Firebase)</h2>
+              <p class="text-xs text-slate-400">Sync rolls, Energy, Injury, and Strain Charges across all 5 screens in real time.</p>
+            </div>
+            <button id="btn-close-sync" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold">✕</button>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            <div>
+              <label for="input-db-url" class="block text-xs font-semibold text-slate-300 mb-1">Firebase Realtime Database URL</label>
+              <input id="input-db-url" type="url" value="${syncConfig.dbUrl}" placeholder="https://your-project-default-rtdb.firebaseio.com" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-400" />
+            </div>
+            <div>
+              <label for="input-room-code" class="block text-xs font-semibold text-slate-300 mb-1">Campaign Room Code</label>
+              <input id="input-room-code" type="text" value="${syncConfig.roomCode}" placeholder="EVC-BRONZE" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-cyan-400" />
+            </div>
+            ${syncConfig.lastError ? `<div class="p-2 rounded-lg bg-rose-950/70 border border-rose-500/50 text-xs text-rose-200">Sync Error: ${syncConfig.lastError}</div>` : ''}
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-connect-sync" class="flex-1 py-2 px-3 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition">${syncConfig.connected ? 'Reconnect Room' : 'Connect Live Room'}</button>
+              ${syncConfig.connected ? '<button id="btn-push-sync" class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-emerald-300">Push Local State</button><button id="btn-disconnect-sync" class="py-2 px-3 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-500/50 text-xs font-bold text-rose-200">Disconnect</button>' : ''}
+            </div>
+          </div>
+
+          ${shareSection}
+
+          <div class="mt-4 pt-4 border-t border-slate-800 text-[11px] text-slate-400 space-y-1.5">
+            <div class="text-xs font-bold text-slate-200">3-Minute Free Setup Guide (GitHub Pages + Firebase)</div>
+            <p>1. Go to <strong>console.firebase.google.com</strong> → Create a free project → Build → <strong>Realtime Database</strong> → Create Database in <strong>Test Mode</strong>.</p>
+            <p>2. Copy the Database URL (ends in <code>.firebaseio.com</code>) and paste it above.</p>
+            <p>3. Upload this single HTML file to a <strong>GitHub Pages</strong> repo, open it, connect your room, and send each player their 1-click link above.</p>
+          </div>
+        `;
+      }
+
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const colors = {
+          info: 'bg-slate-800 border-cyan-500/60 text-cyan-100',
+          success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100',
+          warn: 'bg-amber-950/95 border-amber-500/60 text-amber-100',
+          danger: 'bg-rose-950/95 border-rose-500/60 text-rose-100'
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto px-3.5 py-2 rounded-lg border text-xs font-medium shadow-xl animate-pop ${colors[type] || colors.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => el.remove(), 260);
+        }, 2600);
+      }
+
+      function addLog(actor, text, tone = 'neutral') {
+        const now = new Date();
+        const ts = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const entry = { id: Date.now() + Math.random(), ts, actor, text, tone };
+        state.log.unshift(entry);
+        if (state.log.length > 40) state.log.pop();
+        syncLogEntry(entry);
+      }
+
+      function getNetWoundPenalty(cs) {
+        const suppressed = (cs.painSuppressed ? 2 : 0) + (cs.triageCleared || 0);
+        return Math.max(0, cs.injury - suppressed);
+      }
+
+      function getEffectivePool(charDef, cs) {
+        const penalty = getNetWoundPenalty(cs);
+        const wendigoBonus = (charDef.id === 'buck' && cs.wendigoFlare) ? 1 : 0;
+        return Math.max(1, charDef.baseAttack - penalty + wendigoBonus + state.customMod);
+      }
+
+      function rollD6(count) {
+        const results = [];
+        for (let i = 0; i < count; i++) {
+          results.push(Math.floor(Math.random() * 6) + 1);
+        }
+        return results;
+      }
+
+      function isWin(val, mode) {
+        if (mode === 'advantage') return val >= 3;
+        if (mode === 'disadvantage') return val >= 5;
+        return val >= 4;
+      }
+
+      function executePoolRoll(label, diceCount, modeOverride = null) {
+        const charDef = CHARACTERS[state.activeChar];
+        const mode = modeOverride || state.rollMode;
+        const count = Math.max(1, diceCount);
+        const dice = rollD6(count);
+        const wins = dice.filter(d => isWin(d, mode)).length;
+        const sixes = dice.filter(d => d === 6).length;
+        const critFail = wins === 0;
+
+        state.lastRoll = {
+          type: 'pool',
+          label,
+          actor: charDef.name,
+          dice,
+          wins,
+          sixes,
+          mode,
+          critFail
+        };
+
+        const modeTag = mode === 'advantage' ? ' [ADV 3–6]' : mode === 'disadvantage' ? ' [DIS 5–6]' : '';
+        addLog(
+          charDef.name,
+          `${label} (${count}d6${modeTag}): [${dice.join(', ')}] → ${wins} Win${wins === 1 ? '' : 's'}${critFail ? ' (CRITICAL FAIL!)' : ''}`,
+          critFail ? 'danger' : wins >= 4 ? 'success' : 'neutral'
+        );
+        saveState();
+        syncLastRoll();
+        render();
+      }
+
+      function executeTripleSixes(freeStored = false) {
+        const charDef = CHARACTERS.rul3tt3;
+        const cs = state.chars.rul3tt3;
+        if (!freeStored) {
+          if (cs.energy < 1) {
+            showToast('Not enough Energy for Triple 6\'$ — push with 1 Strain die if needed.', 'warn');
+            return;
+          }
+          spendEnergy('rul3tt3', 1, "Triple 6'$", false);
+        } else {
+          cs.stored666 = false;
+        }
+
+        const dice = freeStored ? [6, 6, 6] : rollD6(3);
+        const wins = dice.filter(d => d >= 4).length;
+        const losses = 3 - wins;
+        const sixes = dice.filter(d => d === 6).length;
+
+        let outcome = '';
+        let tone = 'info';
+        if (sixes === 3) {
+          outcome = "DEVIL'S PAYOUT (6-6-6)! Allies +2d6, +1 Energy, +3 bonus dice/VL — hits ALL targets in scene!";
+          tone = 'success';
+        } else if (wins === 3) {
+          outcome = `3 Wins: Allies +2d6 on next roll & +1 Energy${sixes ? ` (+${sixes} bonus VL/die from 6s)` : ''}.`;
+          tone = 'success';
+        } else if (wins === 2) {
+          outcome = `2 Wins: Allies +1d6 on next roll${sixes ? ` (+${sixes} bonus VL/die from 6s)` : ''}.`;
+          tone = 'info';
+        } else if (losses === 3) {
+          outcome = '3 Losses: Target enemy -2d6 on next roll & loses 1 Armor/DR!';
+          tone = 'warn';
+        } else {
+          outcome = `2 Losses: Target enemy -1d6 on next roll${sixes ? ` (+${sixes} bonus effect from 6)` : ''}.`;
+          tone = 'warn';
+        }
+
+        state.lastRoll = {
+          type: 'triple6',
+          label: freeStored ? "Stored 6-6-6 Triple Sixes (FREE)" : "Triple Sixes (Triple 6'$)",
+          actor: charDef.name,
+          dice,
+          wins,
+          sixes,
+          outcome
+        };
+
+        addLog(charDef.name, `Triple 6'$ [${dice.join(', ')}]: ${outcome}`, tone);
+        saveState();
+        syncChar('rul3tt3');
+        syncLastRoll();
+        render();
+      }
+
+      function executeStrainPush(numDice) {
+        const charDef = CHARACTERS[state.activeChar];
+        const cs = state.chars[state.activeChar];
+        const dice = rollD6(numDice);
+        const fallouts = dice.filter(d => d <= 2).length;
+        cs.strain += fallouts;
+
+        if (charDef.id === 'satsuki' && fallouts > 0) {
+          cs.bookQuirk = true;
+        }
+
+        state.lastRoll = {
+          type: 'strain',
+          label: `Strain Push (${numDice} Red d6)`,
+          actor: charDef.name,
+          dice,
+          fallouts,
+          totalStrain: cs.strain
+        };
+
+        if (fallouts > 0) {
+          addLog(charDef.name, `Pushed ${numDice} Strain [${dice.join(', ')}] → ${fallouts} FALLOUT (1–2)! Now at ${cs.strain} Strain Charge${cs.strain === 1 ? '' : 's'}.`, 'danger');
+          showToast(`Strain Fallout! +${fallouts} Strain Charge${fallouts === 1 ? '' : 's'}.`, 'danger');
+        } else {
+          addLog(charDef.name, `Pushed ${numDice} Strain [${dice.join(', ')}] → Clean! (0 Fallout)`, 'success');
+          showToast('Clean Strain push — 0 Fallout!', 'success');
+        }
+        saveState();
+        syncChar(state.activeChar);
+        syncLastRoll();
+        render();
+      }
+
+      function executeStrainDetonate() {
+        const charDef = CHARACTERS[state.activeChar];
+        const cs = state.chars[state.activeChar];
+        if (cs.strain <= 0) {
+          showToast('No Strain Charges to detonate.', 'info');
+          return;
+        }
+        const count = cs.strain;
+        const dice = rollD6(count);
+        const extraInjury = dice.filter(d => d >= 4).length;
+        cs.strain = 0;
+
+        state.lastRoll = {
+          type: 'detonate',
+          label: `Strain Detonation (${count}d6)`,
+          actor: charDef.name,
+          dice,
+          extraInjury
+        };
+
+        addLog(
+          charDef.name,
+          `Strain Detonated (${count}d6): [${dice.join(', ')}] → +${extraInjury} Extra Incoming Injury! Strain Charges reset to 0.`,
+          extraInjury > 0 ? 'danger' : 'warn'
+        );
+        showToast(`Strain Detonated: +${extraInjury} extra Injury (counter reset to 0).`, extraInjury > 0 ? 'danger' : 'warn');
+        saveState();
+        syncChar(state.activeChar);
+        syncLastRoll();
+        render();
+      }
+
+      function spendEnergy(charId, amount, reason, logSpend = true) {
+        const cs = state.chars[charId];
+        const charDef = CHARACTERS[charId];
+        if (cs.energy < amount) {
+          const short = amount - cs.energy;
+          showToast(`Need ${amount} Energy (short by ${short}). Push with ${short} Strain die to cover!`, 'warn');
+          return false;
+        }
+        cs.energy -= amount;
+        cs.energySpentThisTurn += amount;
+        if (charId === 'satsuki' && cs.energySpentThisTurn >= 3) {
+          cs.bookQuirk = true;
+        }
+        if (logSpend) {
+          addLog(charDef.name, `Spent ${amount} Energy on ${reason} (${cs.energy}/${cs.maxEnergy} left).`, 'info');
+        }
+        return true;
+      }
+
+      function fireUltimate(charId) {
+        const charDef = CHARACTERS[charId];
+        const cs = state.chars[charId];
+        if (cs.energy < 5) {
+          const short = 5 - cs.energy;
+          showToast(`Ultimates require 5 Energy (short by ${short}). Use Strain or Energy Transfer!`, 'warn');
+          return;
+        }
+        cs.energy -= 5;
+        cs.energySpentThisTurn += 5;
+        cs.maxEnergy = Math.max(1, cs.maxEnergy - 1);
+        if (cs.energy > cs.maxEnergy) cs.energy = cs.maxEnergy;
+
+        if (charId === 'rul3tt3') {
+          cs.stored666 = true;
+          state.rollMode = 'advantage';
+          addLog(charDef.name, `ULTIMATE: The House Always Wins! Max Energy drops to ${cs.maxEnergy}. Allies set to Advantage (3–6 = Win) & Free 6-6-6 Stored!`, 'success');
+          showToast('The House Always Wins! Advantage active & Free 6-6-6 stored.', 'success');
+          syncChar('rul3tt3');
+          syncRollMode();
+        } else if (charId === 'buck') {
+          Object.keys(state.chars).forEach(k => {
+            const c = state.chars[k];
+            c.injury = Math.max(0, c.injury - 2);
+          });
+          cs.tempArmor += 2;
+          addLog(charDef.name, `ULTIMATE: Wendigo's Marrow! Max Energy drops to ${cs.maxEnergy}. Entire squad heals 2 real Injury Levels! Buck gains +2 temp Armor.`, 'success');
+          showToast("Wendigo's Marrow! Squad healed 2 real Injury + Buck 9d6 sweep!", 'success');
+          syncAllChars();
+          executePoolRoll("Wendigo's Marrow Sweep (9d6)", 9);
+          return;
+        } else if (charId === 'satsuki') {
+          cs.bookQuirk = true;
+          addLog(charDef.name, `ULTIMATE: Open the Seventh Page! Max Energy drops to ${cs.maxEnergy}. The Book Writes Back active!`, 'success');
+          showToast('Open the Seventh Page! Rolling 9d6 Voidgazer Zone.', 'success');
+          syncChar('satsuki');
+          executePoolRoll('Open the Seventh Page (9d6)', 9);
+          return;
+        } else if (charId === 'vex') {
+          addLog(charDef.name, `ULTIMATE: Kill-Box Prism! Max Energy drops to ${cs.maxEnergy}.`, 'success');
+          showToast('Kill-Box Prism! Rolling 9d6 Rail Bounce.', 'success');
+          syncChar('vex');
+          executePoolRoll('Kill-Box Prism (9d6)', 9);
+          return;
+        }
+        saveState();
+        render();
+      }
+
+      // Render Helpers
+      function accentClasses(accent) {
+        const map = {
+          cyan: { ring: 'border-cyan-500/60 bg-cyan-500/15 text-cyan-200', badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40', pip: 'bg-cyan-400 shadow-cyan-400/50' },
+          amber: { ring: 'border-amber-500/60 bg-amber-500/15 text-amber-200', badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40', pip: 'bg-amber-400 shadow-amber-400/50' },
+          violet: { ring: 'border-violet-500/60 bg-violet-500/15 text-violet-200', badge: 'bg-violet-500/20 text-violet-300 border-violet-500/40', pip: 'bg-violet-400 shadow-violet-400/50' },
+          emerald: { ring: 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40', pip: 'bg-emerald-400 shadow-emerald-400/50' }
+        };
+        return map[accent] || map.cyan;
+      }
+
+      function renderTabs() {
+        const nav = document.getElementById('character-tabs');
+        nav.innerHTML = Object.values(CHARACTERS).map(ch => {
+          const active = state.activeChar === ch.id;
+          const cs = state.chars[ch.id];
+          const ac = accentClasses(ch.accent);
+          const statusDot = cs.injury >= ch.injuryMax ? 'bg-rose-500 animate-pulse' : cs.strain > 0 ? 'bg-amber-400' : 'bg-emerald-400';
+          return `
+            <button
+              data-select-char="${ch.id}"
+              role="tab"
+              aria-selected="${active}"
+              class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition ${
+                active
+                  ? ac.ring + ' shadow-md'
+                  : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+              }"
+            >
+              <span class="w-2 h-2 rounded-full ${statusDot}"></span>
+              <span>${ch.name}</span>
+              <span class="text-[11px] opacity-70 hidden sm:inline">(${ch.player})</span>
+              <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-950/70 text-[10px] font-mono text-cyan-300">${cs.energy}/${cs.maxEnergy}E</span>
+            </button>
+          `;
+        }).join('');
+      }
+
+      function renderLeftPanel() {
+        const panel = document.getElementById('left-panel');
+        const ch = CHARACTERS[state.activeChar];
+        const cs = state.chars[state.activeChar];
+        const ac = accentClasses(ch.accent);
+        const netPenalty = getNetWoundPenalty(cs);
+        const effPool = getEffectivePool(ch, cs);
+
+        // Energy Pips
+        let energyPips = '';
+        for (let i = 1; i <= 5; i++) {
+          const locked = i > cs.maxEnergy;
+          const filled = !locked && i <= cs.energy;
+          energyPips += `
+            <button data-set-energy="${i}" ${locked ? 'disabled' : ''} title="${locked ? 'Locked (-1 Max Energy from Ult)' : `Set Energy to ${i}`}"
+              class="h-7 flex-1 rounded-md border text-xs font-bold transition ${
+                locked
+                  ? 'bg-slate-950 border-slate-800 text-slate-700 cursor-not-allowed line-through'
+                  : filled
+                  ? 'bg-cyan-500 border-cyan-300 text-slate-950 shadow-sm shadow-cyan-500/40'
+                  : 'bg-slate-900 border-slate-700 text-slate-500 hover:border-cyan-500/50'
+              }"
+            >${locked ? '✕' : i}</button>
+          `;
+        }
+
+        // Injury Pips
+        let injuryPips = '';
+        for (let i = 1; i <= ch.injuryMax; i++) {
+          const filled = i <= cs.injury;
+          injuryPips += `
+            <button data-set-injury="${i}" title="Set Injury to ${i}"
+              class="h-7 flex-1 rounded-md border text-xs font-bold transition ${
+                filled
+                  ? 'bg-rose-600 border-rose-400 text-white shadow-sm shadow-rose-600/40'
+                  : 'bg-slate-900 border-slate-700 text-slate-500 hover:border-rose-500/50'
+              }"
+            >${i}</button>
+          `;
+        }
+
+        // Character-Specific Tracker HTML
+        let specialTracker = '';
+        if (ch.id === 'vex') {
+          let gPips = '';
+          for (let i = 1; i <= 3; i++) {
+            const avail = i <= cs.grenades;
+            gPips += `<button data-vex-grenade="${i}" class="px-2.5 py-1 rounded border text-xs font-bold ${avail ? 'bg-amber-500/20 border-amber-400 text-amber-200' : 'bg-slate-900 border-slate-700 text-slate-600'}">${avail ? '●' : '○'}</button>`;
+          }
+          specialTracker = `
+            <div class="glass-panel rounded-xl p-3.5">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Drone-Linked Grenades</span>
+                <span class="text-xs font-mono text-slate-400">${cs.grenades} / 3 Left</span>
+              </div>
+              <div class="flex items-center gap-2 mb-2.5">${gPips}</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button data-throw-grenade="Frag / Concussion" class="py-1.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-amber-200">Frag</button>
+                <button data-throw-grenade="Acid / Breacher" class="py-1.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-emerald-200">Acid</button>
+                <button data-throw-grenade="Flash / Smoke" class="py-1.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-cyan-200">Flash</button>
+              </div>
+            </div>
+          `;
+        } else if (ch.id === 'rul3tt3') {
+          specialTracker = `
+            <div class="glass-panel rounded-xl p-3.5">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Devil's Timeline Tracker</span>
+                <span class="text-[11px] px-2 py-0.5 rounded border ${cs.stored666 ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-bold' : 'bg-slate-900 border-slate-700 text-slate-500'}">${cs.stored666 ? 'FREE 6-6-6 READY' : 'No Stored 6-6-6'}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button id="btn-roll-triple6" class="py-2 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-xs font-bold text-amber-200 transition">Roll Triple 6'$ (1E)</button>
+                <button id="btn-cash-666" ${cs.stored666 ? '' : 'disabled'} class="py-2 px-2.5 rounded-lg border text-xs font-bold transition ${cs.stored666 ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400 text-emerald-200' : 'bg-slate-900 border-slate-800 text-slate-600 cursor-not-allowed'}">Cash In 6-6-6 (0E)</button>
+              </div>
+            </div>
+          `;
+        } else if (ch.id === 'satsuki') {
+          specialTracker = `
+            <div class="glass-panel rounded-xl p-3.5">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-bold uppercase tracking-wider text-violet-300">Forbidden Book Quirk</span>
+                <button id="btn-toggle-book" class="px-2.5 py-1 rounded-md text-xs font-bold border transition ${cs.bookQuirk ? 'bg-violet-600 border-violet-400 text-white' : 'bg-slate-900 border-slate-700 text-slate-400'}">${cs.bookQuirk ? 'ACTIVE' : 'Dormant'}</button>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">
+                ${cs.bookQuirk ? '<span class="text-violet-300 font-semibold">+1d6 Voidgazer/Intimidation</span> • <span class="text-rose-300 font-semibold">-1d6 mundane Persuasion</span> for this scene.' : 'Triggers on 3+ Energy spent in 1 turn, Ult, or Strain Fallout.'}
+              </p>
+            </div>
+          `;
+        } else if (ch.id === 'buck') {
+          specialTracker = `
+            <div class="glass-panel rounded-xl p-3.5 flex flex-col gap-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-emerald-300">Wendigo &amp; Frontline Trackers</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button id="btn-toggle-wendigo" class="py-1.5 px-2 rounded-lg text-xs font-bold border transition ${cs.wendigoFlare ? 'bg-rose-600/30 border-rose-400 text-rose-200' : 'bg-slate-900 border-slate-700 text-slate-400'}">
+                  Wendigo Flare: ${cs.wendigoFlare ? 'ON (+1d6)' : 'OFF'}
+                </button>
+                <button id="btn-toggle-str" class="py-1.5 px-2 rounded-lg text-xs font-bold border transition ${cs.strUsed ? 'bg-slate-900 border-slate-800 text-slate-500 line-through' : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'}">
+                  STR -1 VL: ${cs.strUsed ? 'Used' : 'Ready'}
+                </button>
+              </div>
+              ${cs.wendigoFlare ? '<p class="text-[11px] text-rose-300">Curse active: +1d6 Bone Sword strikes, but Staff/Medical skills cost +1 Energy or 1 Strain.</p>' : ''}
+            </div>
+          `;
+        }
+
+        panel.innerHTML = `
+          <!-- Identity Card -->
+          <div class="glass-panel rounded-xl p-4">
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <div>
+                <h2 class="text-lg font-bold text-white leading-tight">${ch.name}</h2>
+                <p class="text-xs text-slate-400">${ch.archetype}</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">Player: <span class="text-slate-300 font-medium">${ch.player}</span> • ${ch.vocation}</p>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400">Effective Pool</div>
+                <div class="text-2xl font-black font-mono ${netPenalty > 0 ? 'text-amber-300' : 'text-emerald-300'}">${effPool}d6</div>
+              </div>
+            </div>
+
+            <!-- Attributes Row -->
+            <div class="grid grid-cols-4 gap-2 text-center">
+              <div class="rounded-lg bg-slate-900/90 border border-slate-800 py-1.5">
+                <div class="text-[10px] text-slate-400 font-semibold">STR</div>
+                <div class="text-sm font-bold text-white">${ch.attrs.STR >= 0 ? '+' : ''}${ch.attrs.STR}</div>
+              </div>
+              <div class="rounded-lg bg-slate-900/90 border border-slate-800 py-1.5">
+                <div class="text-[10px] text-slate-400 font-semibold">REF</div>
+                <div class="text-sm font-bold text-white">${ch.attrs.REF >= 0 ? '+' : ''}${ch.attrs.REF}</div>
+              </div>
+              <div class="rounded-lg bg-slate-900/90 border border-slate-800 py-1.5">
+                <div class="text-[10px] text-slate-400 font-semibold">INT</div>
+                <div class="text-sm font-bold text-white">${ch.attrs.INT >= 0 ? '+' : ''}${ch.attrs.INT}</div>
+              </div>
+              <div class="rounded-lg bg-slate-900/90 border border-slate-800 py-1.5">
+                <div class="text-[10px] text-slate-400 font-semibold">ARMOR</div>
+                <div class="text-sm font-bold text-cyan-300 flex items-center justify-center gap-1">
+                  <button id="btn-armor-minus" class="text-slate-500 hover:text-white px-1">-</button>
+                  <span>${ch.baseArmor + cs.tempArmor}</span>
+                  <button id="btn-armor-plus" class="text-slate-500 hover:text-white px-1">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Energy Bar -->
+          <div class="glass-panel rounded-xl p-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-cyan-300">Energy Bar</span>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-mono text-slate-300">${cs.energy} / ${cs.maxEnergy} Max</span>
+                <button id="btn-energy-minus" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">-</button>
+                <button id="btn-energy-plus" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">+</button>
+              </div>
+            </div>
+            <div class="flex gap-1.5 mb-2">${energyPips}</div>
+            <p class="text-[11px] text-slate-400">Starts at 2 • Regen +2/turn • Ultimates drop Max Energy by 1 until mission end.</p>
+          </div>
+
+          <!-- Injury & Wound Penalty Calculator -->
+          <div class="glass-panel rounded-xl p-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-rose-300">Injury &amp; Wound Penalty</span>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-mono ${cs.injury >= ch.injuryMax ? 'text-rose-400 font-bold' : 'text-slate-300'}">${cs.injury} / ${ch.injuryMax}</span>
+                <button id="btn-injury-minus" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">-</button>
+                <button id="btn-injury-plus" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">+</button>
+              </div>
+            </div>
+            <div class="flex gap-1.5 mb-2.5">${injuryPips}</div>
+
+            <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2.5 mb-2.5 flex items-center justify-between">
+              <div>
+                <div class="text-[11px] text-slate-400">Active Wound Penalty</div>
+                <div class="text-sm font-bold ${netPenalty > 0 ? 'text-rose-400' : 'text-emerald-400'}">
+                  ${netPenalty > 0 ? `-${netPenalty}d6 on rolls` : 'No Penalty (0d6)'}
+                </div>
+              </div>
+              ${cs.injury >= ch.injuryMax ? '<span class="px-2 py-1 rounded bg-rose-600/30 border border-rose-500 text-[10px] font-bold text-rose-200">AT THRESHOLD</span>' : ''}
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btn-pain-supp" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${cs.painSuppressed ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200' : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-cyan-500/50'}">
+                Pain Supp (1E): ${cs.painSuppressed ? 'ON (-2d6)' : 'OFF'}
+              </button>
+              <button id="btn-triage-cycle" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${cs.triageCleared > 0 ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-500/50'}">
+                Field Triage: ${cs.triageCleared > 0 ? `-${cs.triageCleared}d6 Cleared` : 'None'}
+              </button>
+            </div>
+          </div>
+
+          <!-- Strain Charge Tracker -->
+          <div class="glass-panel rounded-xl p-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-red-400">Strain Charges</span>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded font-mono text-xs font-bold ${cs.strain > 0 ? 'bg-red-600/30 border border-red-500 text-red-200' : 'bg-slate-900 border border-slate-700 text-slate-400'}">${cs.strain} Charge${cs.strain === 1 ? '' : 's'}</span>
+                <button id="btn-clear-strain" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300">Clear</button>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-400 mb-2.5">Red d6s cover missing Energy (1–2 = Fallout → +1 Charge). Never add Wins.</p>
+            <div class="grid grid-cols-3 gap-1.5 mb-2">
+              <button data-strain-push="1" class="py-1.5 rounded bg-red-950/80 hover:bg-red-900 border border-red-500/50 text-xs font-bold text-red-200">Push 1d6</button>
+              <button data-strain-push="2" class="py-1.5 rounded bg-red-950/80 hover:bg-red-900 border border-red-500/50 text-xs font-bold text-red-200">Push 2d6</button>
+              <button data-strain-push="3" class="py-1.5 rounded bg-red-950/80 hover:bg-red-900 border border-red-500/50 text-xs font-bold text-red-200">Push 3d6</button>
+            </div>
+            <button id="btn-detonate-strain" ${cs.strain > 0 ? '' : 'disabled'} class="w-full py-1.5 rounded-lg border text-xs font-bold transition ${cs.strain > 0 ? 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white shadow-md shadow-rose-600/30' : 'bg-slate-900 border-slate-800 text-slate-600 cursor-not-allowed'}">
+              Detonate ${cs.strain} Strain on Hit (Roll ${cs.strain}d6 &amp; Reset)
+            </button>
+          </div>
+
+          ${specialTracker}
+        `;
+      }
+
+      function renderCenterPanel() {
+        const panel = document.getElementById('center-panel');
+        const ch = CHARACTERS[state.activeChar];
+        const cs = state.chars[state.activeChar];
+        const ac = accentClasses(ch.accent);
+
+        const tabHeader = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="inline-flex rounded-lg bg-slate-900 p-1 border border-slate-800">
+              <button data-center-tab="kit" class="px-3 py-1.5 rounded-md text-xs font-bold transition ${state.centerTab === 'kit' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-slate-200'}">${ch.name}'s Kit</button>
+              <button data-center-tab="universal" class="px-3 py-1.5 rounded-md text-xs font-bold transition ${state.centerTab === 'universal' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-slate-200'}">Universal Energy Skills</button>
+            </div>
+            <span class="text-[11px] text-slate-500">Prep = Commit • Play = Reaction</span>
+          </div>
+        `;
+
+        if (state.centerTab === 'kit') {
+          const passivesHtml = ch.passives.map(p => `
+            <div class="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800">
+              <div class="text-xs font-bold text-slate-200">${p.title}</div>
+              <p class="text-[11px] text-slate-400 mt-0.5 leading-relaxed">${p.text}</p>
+            </div>
+          `).join('');
+
+          const abilitiesHtml = ch.abilities.map(ab => `
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-slate-700 transition">
+              <div class="flex items-start justify-between gap-2 mb-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-sm font-bold text-white">${ab.name}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${ac.badge}">${ab.cost} Energy</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300">${ab.timing}</span>
+                </div>
+                <button data-use-ability="${ab.id}" class="shrink-0 px-2.5 py-1 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-xs font-bold text-cyan-200 transition">
+                  Use (${ab.cost}E)
+                </button>
+              </div>
+              <p class="text-xs text-slate-400 leading-relaxed">${ab.desc}</p>
+            </div>
+          `).join('');
+
+          panel.innerHTML = `
+            ${tabHeader}
+
+            <!-- Ultimate Card -->
+            <div class="rounded-xl p-4 bg-gradient-to-br from-indigo-950/90 via-slate-900 to-slate-950 border border-indigo-500/50 shadow-lg">
+              <div class="flex items-start justify-between gap-2 mb-1.5">
+                <div>
+                  <span class="text-[10px] font-black uppercase tracking-widest text-indigo-300">Ultimate • -1 Max Energy</span>
+                  <h3 class="text-base font-extrabold text-white">${ch.ultimate.name}</h3>
+                </div>
+                <button id="btn-fire-ult" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wide transition ${cs.energy >= 5 ? 'bg-indigo-500 hover:bg-indigo-400 text-white shadow-md shadow-indigo-500/40' : 'bg-slate-800 text-slate-400 border border-slate-700'}">
+                  Fire Ult (5E)
+                </button>
+              </div>
+              <p class="text-xs text-slate-300 leading-relaxed">${ch.ultimate.desc}</p>
+            </div>
+
+            <!-- Active Abilities -->
+            <div class="glass-panel rounded-xl p-4 flex flex-col gap-2.5">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Active Energy Abilities</h3>
+              ${abilitiesHtml}
+            </div>
+
+            <!-- Passives & Quirks -->
+            <div class="glass-panel rounded-xl p-4 flex flex-col gap-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Passives, Gear &amp; Quirks</h3>
+              ${passivesHtml}
+            </div>
+          `;
+        } else {
+          const cats = ['All', 'Offensive', 'Defensive', 'Utility'];
+          const filterBar = cats.map(c => `
+            <button data-uni-filter="${c}" class="px-2.5 py-1 rounded-md text-xs font-semibold border transition ${state.universalFilter === c ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}">${c}</button>
+          `).join('');
+
+          const filtered = UNIVERSAL_SKILLS.filter(s => state.universalFilter === 'All' || s.cat === state.universalFilter);
+          const skillsHtml = filtered.map((s, idx) => {
+            const timingBadge = s.timing === 'Play'
+              ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+              : 'bg-slate-800 text-slate-300 border-slate-700';
+            return `
+              <div class="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs font-bold text-white">${s.name}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">${s.cost}E</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold border ${timingBadge}">${s.timing}</span>
+                  </div>
+                  <p class="text-[11px] text-slate-400 mt-0.5">${s.desc}</p>
+                </div>
+                <button data-use-universal="${s.name}" data-uni-cost="${s.cost}" class="shrink-0 px-2.5 py-1 rounded bg-slate-800 hover:bg-cyan-500/20 border border-slate-700 hover:border-cyan-500/40 text-[11px] font-bold text-slate-200">Use</button>
+              </div>
+            `;
+          }).join('');
+
+          panel.innerHTML = `
+            ${tabHeader}
+            <div class="glass-panel rounded-xl p-4 flex flex-col gap-3">
+              <div class="flex flex-wrap gap-1.5">${filterBar}</div>
+              <div class="flex flex-col gap-2 max-h-[600px] overflow-y-auto pr-1">${skillsHtml}</div>
+            </div>
+          `;
+        }
+      }
+
+      function renderRightPanel() {
+        const panel = document.getElementById('right-panel');
+        const ch = CHARACTERS[state.activeChar];
+        const cs = state.chars[state.activeChar];
+        const effPool = getEffectivePool(ch, cs);
+
+        let resultHtml = `
+          <div class="rounded-lg bg-slate-950/70 border border-slate-800 p-4 text-center text-xs text-slate-500">
+            Click a roll button or ability to roll d6s.
+          </div>
+        `;
+
+        if (state.lastRoll) {
+          const r = state.lastRoll;
+          if (r.type === 'pool') {
+            const diceTiles = r.dice.map(d => {
+              const win = isWin(d, r.mode);
+              const isSix = d === 6;
+              return `
+                <div class="die-tile animate-pop w-9 h-9 rounded-lg flex items-center justify-center font-mono text-sm font-black border ${
+                  isSix
+                    ? 'bg-emerald-500/25 border-amber-400 text-amber-200 shadow-sm shadow-amber-400/30'
+                    : win
+                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                    : 'bg-slate-900 border-slate-700 text-slate-500'
+                }">${d}</div>
+              `;
+            }).join('');
+            resultHtml = `
+              <div class="rounded-xl bg-slate-950/90 border border-slate-700 p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[11px] font-bold text-slate-300 truncate">${r.label}</span>
+                  <span class="text-lg font-black font-mono ${r.critFail ? 'text-rose-400' : 'text-emerald-400'}">${r.wins} WIN${r.wins === 1 ? '' : 'S'}</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5 mb-2">${diceTiles}</div>
+                <div class="text-[11px] text-slate-400 flex items-center justify-between">
+                  <span>${r.actor}</span>
+                  <span>${r.critFail ? '<strong class="text-rose-400">CRITICAL FAIL</strong>' : r.sixes > 0 ? `${r.sixes} Six${r.sixes > 1 ? 'es' : ''}` : 'Standard'}</span>
+                </div>
+              </div>
+            `;
+          } else if (r.type === 'triple6') {
+            const diceTiles = r.dice.map(d => {
+              const win = d >= 4;
+              return `<div class="die-tile animate-pop w-10 h-10 rounded-lg flex items-center justify-center font-mono text-base font-black border ${d === 6 ? 'bg-amber-500/30 border-amber-300 text-amber-200' : win ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'bg-rose-950/80 border-rose-500 text-rose-300'}">${d}</div>`;
+            }).join('');
+            resultHtml = `
+              <div class="rounded-xl bg-amber-950/30 border border-amber-500/50 p-3">
+                <div class="text-xs font-bold text-amber-300 mb-2">${r.label}</div>
+                <div class="flex gap-2 mb-2">${diceTiles}</div>
+                <p class="text-xs text-amber-100 leading-relaxed">${r.outcome}</p>
+              </div>
+            `;
+          } else if (r.type === 'strain' || r.type === 'detonate') {
+            const diceTiles = r.dice.map(d => {
+              const bad = r.type === 'strain' ? d <= 2 : d >= 4;
+              return `<div class="die-tile animate-pop w-9 h-9 rounded-lg flex items-center justify-center font-mono text-sm font-black border ${bad ? 'bg-rose-600 border-rose-300 text-white' : 'bg-slate-900 border-slate-700 text-slate-400'}">${d}</div>`;
+            }).join('');
+            const summary = r.type === 'strain'
+              ? (r.fallouts > 0 ? `+${r.fallouts} Fallout! (${r.totalStrain} total Charges)` : 'Clean Push — 0 Fallout!')
+              : `+${r.extraInjury} Extra Incoming Injury! (Counter Reset)`;
+            resultHtml = `
+              <div class="rounded-xl bg-rose-950/30 border border-rose-500/50 p-3">
+                <div class="text-xs font-bold text-rose-300 mb-2">${r.label}</div>
+                <div class="flex flex-wrap gap-1.5 mb-2">${diceTiles}</div>
+                <p class="text-xs font-bold text-rose-200">${summary}</p>
+              </div>
+            `;
+          }
+        }
+
+        const logHtml = state.log.length === 0
+          ? '<div class="text-xs text-slate-500 text-center py-6">No rolls or actions logged yet.</div>'
+          : state.log.map(entry => {
+              const border = entry.tone === 'danger' ? 'border-l-rose-500' : entry.tone === 'success' ? 'border-l-emerald-500' : entry.tone === 'warn' ? 'border-l-amber-500' : 'border-l-cyan-500';
+              return `
+                <div class="pl-2.5 py-1.5 border-l-2 ${border} bg-slate-900/60 rounded-r text-[11px]">
+                  <div class="flex items-center justify-between text-[10px] text-slate-500">
+                    <span class="font-bold text-slate-300">${entry.actor}</span>
+                    <span>${entry.ts}</span>
+                  </div>
+                  <div class="text-slate-300 mt-0.5 leading-snug">${entry.text}</div>
+                </div>
+              `;
+            }).join('');
+
+        panel.innerHTML = `
+          <!-- Dice Roller -->
+          <div class="glass-panel rounded-xl p-4 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-300">d6 Win/Loss Roller</h3>
+              <div class="flex items-center gap-1">
+                <span class="text-[11px] text-slate-400">Mod:</span>
+                <button id="btn-mod-minus" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">-</button>
+                <span class="text-xs font-mono font-bold w-6 text-center ${state.customMod > 0 ? 'text-emerald-300' : state.customMod < 0 ? 'text-rose-300' : 'text-slate-300'}">${state.customMod >= 0 ? '+' : ''}${state.customMod}</span>
+                <button id="btn-mod-plus" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">+</button>
+              </div>
+            </div>
+
+            <!-- Roll Mode -->
+            <div class="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+              <button data-roll-mode="normal" class="py-1 rounded text-[10px] font-bold transition ${state.rollMode === 'normal' ? 'bg-slate-800 text-white' : 'text-slate-500'}">Normal (4–6)</button>
+              <button data-roll-mode="advantage" class="py-1 rounded text-[10px] font-bold transition ${state.rollMode === 'advantage' ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/40' : 'text-slate-500'}">Adv (3–6)</button>
+              <button data-roll-mode="disadvantage" class="py-1 rounded text-[10px] font-bold transition ${state.rollMode === 'disadvantage' ? 'bg-rose-600/30 text-rose-200 border border-rose-500/40' : 'text-slate-500'}">Dis (5–6)</button>
+            </div>
+
+            <!-- Quick Roll Buttons -->
+            <div class="flex flex-col gap-1.5">
+              <button id="btn-roll-attack" class="w-full py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-extrabold tracking-wide shadow-md shadow-cyan-600/25 transition">
+                Roll Attack (${effPool}d6)
+              </button>
+              <button id="btn-roll-defense" class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition">
+                Defense Roll (${effPool + 2}d6, 0E &amp; Clear Strain)
+              </button>
+            </div>
+
+            ${resultHtml}
+          </div>
+
+          <!-- Combat Log -->
+          <div class="glass-panel rounded-xl p-4 flex flex-col gap-2.5 flex-1">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Table Roll &amp; Action Log</h3>
+              <button id="btn-clear-log" class="text-[11px] text-slate-500 hover:text-slate-300">Clear</button>
+            </div>
+            <div class="flex flex-col gap-1.5 max-h-80 overflow-y-auto pr-1">${logHtml}</div>
+          </div>
+        `;
+      }
+
+      function render() {
+        renderTabs();
+        renderLeftPanel();
+        renderCenterPanel();
+        renderRightPanel();
+      }
+
+      // Global Event Delegation
+      document.addEventListener('click', (e) => {
+        const target = e.target.closest('button');
+        if (!target) return;
+
+        // Character Tab Switch
+        if (target.dataset.selectChar) {
+          state.activeChar = target.dataset.selectChar;
+          state.customMod = 0;
+          saveState();
+          render();
+          return;
+        }
+
+        // Center Tab Switch
+        if (target.dataset.centerTab) {
+          state.centerTab = target.dataset.centerTab;
+          saveState();
+          render();
+          return;
+        }
+
+        // Universal Filter
+        if (target.dataset.uniFilter) {
+          state.universalFilter = target.dataset.uniFilter;
+          saveState();
+          render();
+          return;
+        }
+
+        // Sync Modal Controls
+        if (target.id === 'btn-open-sync') {
+          syncModalOpen = true;
+          renderSyncModal();
+          return;
+        }
+        if (target.id === 'btn-close-sync') {
+          syncModalOpen = false;
+          renderSyncModal();
+          return;
+        }
+        if (target.id === 'btn-connect-sync') {
+          const urlInput = document.getElementById('input-db-url');
+          const roomInput = document.getElementById('input-room-code');
+          connectRoom(urlInput ? urlInput.value : '', roomInput ? roomInput.value : 'EVC-BRONZE');
+          return;
+        }
+        if (target.id === 'btn-disconnect-sync') {
+          disconnectRoom();
+          return;
+        }
+        if (target.id === 'btn-push-sync') {
+          pushFullRoom().then(() => showToast('Pushed local state to Live Room!', 'success'));
+          return;
+        }
+        if (target.dataset.copyLink !== undefined) {
+          const cid = target.dataset.copyLink;
+          const label = cid ? CHARACTERS[cid].name : 'GM / All Tabs';
+          copyText(buildShareLink(cid), label);
+          return;
+        }
+
+        // Roll Mode
+        if (target.dataset.rollMode) {
+          state.rollMode = target.dataset.rollMode;
+          saveState();
+          syncRollMode();
+          render();
+          return;
+        }
+
+        const ch = CHARACTERS[state.activeChar];
+        const cs = state.chars[state.activeChar];
+
+        // Global Top Bar Actions
+        if (target.id === 'btn-start-combat') {
+          Object.values(state.chars).forEach(c => {
+            c.energy = Math.min(2, c.maxEnergy);
+            c.energySpentThisTurn = 0;
+            c.painSuppressed = false;
+            c.triageCleared = 0;
+            c.tempArmor = 0;
+            c.bookQuirk = false;
+            c.wendigoFlare = false;
+            c.strUsed = false;
+            c.loanUsed = false;
+          });
+          state.rollMode = 'normal';
+          addLog('GM', 'New Combat Started — all PCs set to 2 Energy.', 'info');
+          showToast('Combat started! All PCs set to 2 Energy.', 'info');
+          saveState();
+          syncAllChars();
+          syncRollMode();
+          render();
+          return;
+        }
+
+        if (target.id === 'btn-new-turn') {
+          Object.values(state.chars).forEach(c => {
+            c.energy = Math.min(c.maxEnergy, c.energy + 2);
+            c.energySpentThisTurn = 0;
+            c.painSuppressed = false;
+          });
+          addLog('GM', 'New Turn — all PCs regenerated +2 Energy (up to current Max).', 'success');
+          showToast('New Turn: +2 Energy to all PCs!', 'success');
+          saveState();
+          syncAllChars();
+          render();
+          return;
+        }
+
+        if (target.id === 'btn-post-combat') {
+          let healedSummary = [];
+          Object.keys(state.chars).forEach(k => {
+            const c = state.chars[k];
+            if (c.injury > 0) {
+              const healAmt = Math.max(1, Math.floor(c.injury / 2));
+              c.injury = Math.max(0, c.injury - healAmt);
+              healedSummary.push(`${CHARACTERS[k].name} -${healAmt}`);
+            }
+            c.triageCleared = 0;
+            c.painSuppressed = false;
+            c.tempArmor = 0;
+            c.bookQuirk = false;
+            c.wendigoFlare = false;
+            c.strUsed = false;
+            c.loanUsed = false;
+          });
+          const msg = healedSummary.length ? `Post-Combat Heal (half rounded down, min 1): ${healedSummary.join(', ')}.` : 'Post-Combat: No PCs had Injury to heal.';
+          addLog('GM', msg, 'success');
+          showToast(msg, 'success');
+          saveState();
+          syncAllChars();
+          render();
+          return;
+        }
+
+        if (target.id === 'btn-reset-mission') {
+          state = createDefaultState();
+          addLog('GM', 'Mission Reset — all PCs restored to 0 Injury, 5 Max Energy, 0 Strain, and full gear.', 'info');
+          showToast('Mission fully reset!', 'info');
+          saveState();
+          pushFullRoom();
+          render();
+          return;
+        }
+
+        // Energy Controls
+        if (target.dataset.setEnergy) {
+          const val = parseInt(target.dataset.setEnergy, 10);
+          cs.energy = Math.min(cs.maxEnergy, val);
+          saveState();
+          render();
+          return;
+        }
+        if (target.id === 'btn-energy-minus') {
+          cs.energy = Math.max(0, cs.energy - 1);
+          saveState();
+          render();
+          return;
+        }
+        if (target.id === 'btn-energy-plus') {
+          cs.energy = Math.min(cs.maxEnergy, cs.energy + 1);
+          saveState();
+          render();
+          return;
+        }
+
+        // Injury Controls
+        if (target.dataset.setInjury) {
+          const val = parseInt(target.dataset.setInjury, 10);
+          cs.injury = cs.injury === val ? val - 1 : val;
+          if (ch.id === 'buck' && cs.injury >= 3) cs.wendigoFlare = true;
+          saveState();
+          render();
+          return;
+        }
+        if (target.id === 'btn-injury-minus') {
+          cs.injury = Math.max(0, cs.injury - 1);
+          saveState();
+          render();
+          return;
+        }
+        if (target.id === 'btn-injury-plus') {
+          cs.injury = Math.min(ch.injuryMax + 2, cs.injury + 1);
+          if (ch.id === 'buck' && cs.injury >= 3) cs.wendigoFlare = true;
+          saveState();
+          render();
+          return;
+        }
+
+        // Armor Controls
+        if (target.id === 'btn-armor-minus') {
+          cs.tempArmor = Math.max(0, cs.tempArmor - 1);
+          saveState();
+          render();
+          return;
+        }
+        if (target.id === 'btn-armor-plus') {
+          cs.tempArmor += 1;
+          saveState();
+          render();
+          return;
+        }
+
+        // Pain Suppression & Field Triage
+        if (target.id === 'btn-pain-supp') {
+          if (!cs.painSuppressed) {
+            if (!spendEnergy(state.activeChar, 1, 'Pain Suppression (Play Reaction)')) return;
+            cs.painSuppressed = true;
+            showToast('Pain Suppression active (-2d6 Injury penalty negated for 1 round).', 'info');
+          } else {
+            cs.painSuppressed = false;
+          }
+          saveState();
+          render();
+          return;
+        }
+
+        if (target.id === 'btn-triage-cycle') {
+          cs.triageCleared = cs.triageCleared === 0 ? 2 : cs.triageCleared === 2 ? 4 : 0;
+          saveState();
+          render();
+          return;
+        }
+
+        // Strain Controls
+        if (target.dataset.strainPush) {
+          executeStrainPush(parseInt(target.dataset.strainPush, 10));
+          return;
+        }
+        if (target.id === 'btn-detonate-strain') {
+          executeStrainDetonate();
+          return;
+        }
+        if (target.id === 'btn-clear-strain') {
+          if (cs.strain > 0) {
+            addLog(ch.name, `Cleared ${cs.strain} Strain Charge${cs.strain === 1 ? '' : 's'}.`, 'success');
+            cs.strain = 0;
+            showToast('Strain Charges cleared.', 'success');
+            saveState();
+            render();
+          }
+          return;
+        }
+
+        // Character Specific Controls
+        if (target.dataset.vexGrenade) {
+          const val = parseInt(target.dataset.vexGrenade, 10);
+          cs.grenades = cs.grenades === val ? val - 1 : val;
+          saveState();
+          render();
+          return;
+        }
+        if (target.dataset.throwGrenade) {
+          if (cs.grenades <= 0) {
+            showToast('Out of Drone-Linked Grenades for this mission!', 'warn');
+            return;
+          }
+          cs.grenades -= 1;
+          const gName = target.dataset.throwGrenade;
+          executePoolRoll(`Throw ${gName} Grenade (CL 2)`, getEffectivePool(ch, cs));
+          return;
+        }
+        if (target.id === 'btn-roll-triple6') {
+          executeTripleSixes(false);
+          return;
+        }
+        if (target.id === 'btn-cash-666') {
+          executeTripleSixes(true);
+          return;
+        }
+        if (target.id === 'btn-toggle-book') {
+          cs.bookQuirk = !cs.bookQuirk;
+          saveState();
+          render();
+          return;
+        }
+        if (target.id === 'btn-toggle-wendigo') {
+          cs.wendigoFlare = !cs.wendigoFlare;
+          saveState();
+          render();
+          return;
+        }
+        if (target.id === 'btn-toggle-str') {
+          cs.strUsed = !cs.strUsed;
+          saveState();
+          render();
+          return;
+        }
+
+        // Use Character Ability
+        if (target.dataset.useAbility) {
+          const ab = ch.abilities.find(a => a.id === target.dataset.useAbility);
+          if (!ab) return;
+          if (ab.roll === 'triple6') {
+            executeTripleSixes(false);
+            return;
+          }
+          if (ab.id === 'wager_loan') {
+            if (cs.loanUsed) {
+              showToast("Devil's Loan already used this encounter!", 'warn');
+              return;
+            }
+            cs.loanUsed = true;
+            cs.energy = Math.min(cs.maxEnergy, cs.energy + 2);
+            cs.strain += 2;
+            addLog(ch.name, "Devil's Loan (1/Enc): Gained +2 Energy, took 2 non-prunable Strain Charges as collateral.", 'warn');
+            showToast("Devil's Loan: +2 Energy gained, +2 collateral Strain Charges!", 'warn');
+            saveState();
+            render();
+            return;
+          }
+          if (!spendEnergy(state.activeChar, ab.cost, ab.name)) return;
+          if (ab.id === 'marrow_guard') {
+            cs.tempArmor += 2;
+            showToast('Marrow Guard: +2 temp Armor ready if you forgo 1 VL on hit!', 'info');
+          }
+          if (ab.roll === 'attack') {
+            executePoolRoll(ab.name, getEffectivePool(ch, cs));
+          } else if (ab.roll === 'attack_plus1') {
+            executePoolRoll(ab.name, getEffectivePool(ch, cs) + 1);
+          } else {
+            showToast(`Used ${ab.name} (-${ab.cost} Energy).`, 'info');
+            saveState();
+            render();
+          }
+          return;
+        }
+
+        // Fire Ultimate
+        if (target.id === 'btn-fire-ult') {
+          fireUltimate(state.activeChar);
+          return;
+        }
+
+        // Use Universal Ability
+        if (target.dataset.useUniversal) {
+          const name = target.dataset.useUniversal;
+          const cost = parseInt(target.dataset.uniCost, 10);
+          if (!spendEnergy(state.activeChar, cost, name)) return;
+          if (name === 'Pain Suppression') cs.painSuppressed = true;
+          showToast(`Used ${name} (-${cost} Energy).`, 'info');
+          saveState();
+          render();
+          return;
+        }
+
+        // Dice Roller Controls
+        if (target.id === 'btn-mod-minus') {
+          state.customMod -= 1;
+          render();
+          return;
+        }
+        if (target.id === 'btn-mod-plus') {
+          state.customMod += 1;
+          render();
+          return;
+        }
+        if (target.id === 'btn-roll-attack') {
+          executePoolRoll('Attack Roll', getEffectivePool(ch, cs));
+          return;
+        }
+        if (target.id === 'btn-roll-defense') {
+          const hadStrain = cs.strain;
+          cs.strain = 0;
+          executePoolRoll('Defense Roll (+2d6)', getEffectivePool(ch, cs) + 2);
+          if (hadStrain > 0) {
+            showToast(`Defense Roll cleared ${hadStrain} Strain Charge${hadStrain === 1 ? '' : 's'}!`, 'success');
+          }
+          return;
+        }
+        if (target.id === 'btn-clear-log') {
+          state.log = [];
+          saveState();
+          render();
+          return;
+        }
+      });
+
+      // Sync active character whenever single-char controls change
+      document.addEventListener('click', (e) => {
+        const t = e.target.closest('button');
+        if (!t || !syncConfig.connected) return;
+        const singleCharIds = [
+          'btn-energy-minus', 'btn-energy-plus', 'btn-injury-minus', 'btn-injury-plus',
+          'btn-armor-minus', 'btn-armor-plus', 'btn-pain-supp', 'btn-triage-cycle',
+          'btn-clear-strain', 'btn-toggle-book', 'btn-toggle-wendigo', 'btn-toggle-str',
+          'btn-roll-defense'
+        ];
+        if (singleCharIds.includes(t.id) || t.dataset.setEnergy || t.dataset.setInjury || t.dataset.vexGrenade || t.dataset.throwGrenade || t.dataset.useAbility || t.dataset.useUniversal) {
+          syncChar(state.activeChar);
+        }
+        if (t.id === 'btn-clear-log') {
+          pushPath('/log', {});
+        }
+      });
+
+      // Parse URL invite params (?db=...&room=...&char=...)
+      loadSyncConfig();
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const pChar = params.get('char');
+        const pDb = params.get('db');
+        const pRoom = params.get('room');
+        if (pChar && CHARACTERS[pChar]) {
+          state.activeChar = pChar;
+        }
+        if (pDb && pDb.startsWith('https://')) {
+          connectRoom(pDb, pRoom || 'EVC-BRONZE');
+        }
+      } catch (e) {}
+
+      updateSyncBadge();
+      render();
+    })();
+  </script>
+</body>
+</html>
