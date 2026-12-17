@@ -34,6 +34,70 @@
     ::-webkit-scrollbar-track { background: #0f172a; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    .map-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      min-height: 360px;
+      border-radius: 0.75rem;
+      overflow: hidden;
+      user-select: none;
+      touch-action: none;
+    }
+    .map-theme-clearing {
+      background:
+        radial-gradient(circle at 75% 45%, rgba(16, 185, 129, 0.16), transparent 48%),
+        radial-gradient(circle at 25% 65%, rgba(6, 95, 70, 0.25), transparent 52%),
+        linear-gradient(135deg, #0b1614 0%, #0f1f1a 50%, #091112 100%);
+    }
+    .map-theme-mine {
+      background:
+        radial-gradient(circle at 60% 50%, rgba(139, 92, 246, 0.14), transparent 50%),
+        radial-gradient(circle at 20% 30%, rgba(71, 85, 105, 0.22), transparent 45%),
+        linear-gradient(135deg, #0d0c14 0%, #161522 50%, #0b0a10 100%);
+    }
+    .map-theme-plaza {
+      background:
+        radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.16), transparent 44%),
+        linear-gradient(135deg, #0c1322 0%, #151e30 50%, #0b111e 100%);
+    }
+    .map-theme-woods {
+      background:
+        radial-gradient(circle at 50% 45%, rgba(245, 158, 11, 0.08), transparent 40%),
+        radial-gradient(circle at 80% 25%, rgba(15, 23, 42, 0.65), transparent 55%),
+        linear-gradient(135deg, #060a0d 0%, #0b1316 55%, #05080a 100%);
+    }
+    .map-theme-tactical {
+      background: linear-gradient(135deg, #0a101d 0%, #111827 50%, #090d16 100%);
+    }
+    .map-grid-overlay {
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.1) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.1) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    .map-token {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      touch-action: none;
+      user-select: none;
+      z-index: 20;
+    }
+    .map-token.dragging {
+      z-index: 40;
+      transform: translate(-50%, -50%) scale(1.1);
+      box-shadow: 0 0 20px rgba(34, 211, 238, 0.55);
+    }
+    .map-zone {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      touch-action: none;
+      user-select: none;
+      z-index: 10;
+    }
+    .map-zone.dragging {
+      z-index: 30;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -88,6 +152,8 @@
   <main class="flex-1 max-w-7xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
     <!-- GM-Only Encounter Board (replaces Left + Center columns when Encounter tab is active) -->
     <section id="encounter-panel" class="hidden lg:col-span-9 flex-col gap-4"></section>
+    <!-- Shared Freeform Battlefield Map (replaces Left + Center columns when Map tab is active) -->
+    <section id="map-panel" class="hidden lg:col-span-9 flex-col gap-4"></section>
 
     <!-- Left Column: Character Stats, Energy, Injury, Strain -->
     <section id="left-panel" class="lg:col-span-4 flex flex-col gap-4"></section>
@@ -118,6 +184,62 @@
       let resetConfirmTimer = null;
       let clearEncounterConfirmTimer = null;
       let encounterSyncDebounce = null;
+      let gearSyncDebounce = null;
+      let isDraggingMapItem = false;
+      let activeDrag = null;
+
+      const MAP_THEMES = {
+        clearing: { label: 'Clearing / Foliage', cls: 'map-theme-clearing' },
+        mine: { label: 'Collapsed Mine', cls: 'map-theme-mine' },
+        plaza: { label: 'Pylon Plaza', cls: 'map-theme-plaza' },
+        woods: { label: 'Dark Woods', cls: 'map-theme-woods' },
+        tactical: { label: 'Tactical Slate', cls: 'map-theme-tactical' }
+      };
+
+      function createDefaultBattleMap() {
+        return {
+          theme: 'clearing',
+          showGrid: false,
+          tokens: [
+            { id: 'tok_vex', label: 'Vex', short: 'VX', kind: 'pc', owner: 'vex', color: 'cyan', x: 16, y: 26 },
+            { id: 'tok_drone', label: 'Vex Drone', short: 'DR', kind: 'drone', owner: 'vex', color: 'sky', x: 24, y: 20 },
+            { id: 'tok_rul3tt3', label: 'Rul3tt3', short: 'R3', kind: 'pc', owner: 'rul3tt3', color: 'amber', x: 16, y: 46 },
+            { id: 'tok_satsuki', label: 'Satsuki', short: 'SS', kind: 'pc', owner: 'satsuki', color: 'violet', x: 16, y: 66 },
+            { id: 'tok_buck', label: 'Buck', short: 'BK', kind: 'pc', owner: 'buck', color: 'emerald', x: 26, y: 52 }
+          ],
+          zones: []
+        };
+      }
+
+      function normalizeBattleMap(raw) {
+        const def = createDefaultBattleMap();
+        if (!raw || typeof raw !== 'object') return def;
+        const theme = MAP_THEMES[raw.theme] ? raw.theme : 'clearing';
+        const rawTokens = Array.isArray(raw.tokens) ? raw.tokens : (raw.tokens && typeof raw.tokens === 'object' ? Object.values(raw.tokens) : def.tokens);
+        const rawZones = Array.isArray(raw.zones) ? raw.zones : (raw.zones && typeof raw.zones === 'object' ? Object.values(raw.zones) : []);
+        const tokens = rawTokens.filter(Boolean).map(t => ({
+          id: String(t.id || ('tok_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6))),
+          label: String(t.label || 'Token'),
+          short: String(t.short || String(t.label || 'TK').slice(0, 2).toUpperCase()),
+          kind: t.kind || 'prop',
+          owner: t.owner || null,
+          enemyId: t.enemyId || null,
+          color: t.color || 'slate',
+          x: Math.max(3, Math.min(97, Number(t.x) || 50)),
+          y: Math.max(5, Math.min(95, Number(t.y) || 50))
+        }));
+        const zones = rawZones.filter(Boolean).map(z => ({
+          id: String(z.id || ('zone_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6))),
+          label: String(z.label || 'Zone'),
+          shape: z.shape === 'rect' ? 'rect' : 'circle',
+          color: z.color || 'slate',
+          x: Math.max(5, Math.min(95, Number(z.x) || 50)),
+          y: Math.max(5, Math.min(95, Number(z.y) || 50)),
+          w: Math.max(8, Math.min(45, Number(z.w) || 18)),
+          h: Math.max(8, Math.min(45, Number(z.h) || 18))
+        }));
+        return { theme, showGrid: Boolean(raw.showGrid), tokens, zones };
+      }
 
       let targetModalState = {
         open: false,
@@ -135,6 +257,7 @@
           maxInjury: 4,
           dr: 1,
           armor: 0,
+          energy: 0,
           atk: 5,
           def: 5,
           weak: 4,
@@ -147,6 +270,7 @@
           maxInjury: 7,
           dr: 0,
           armor: 4,
+          energy: 2,
           atk: 8,
           def: 7,
           weak: 5,
@@ -159,6 +283,7 @@
           maxInjury: 10,
           dr: 2,
           armor: 4,
+          energy: 2,
           atk: 9,
           def: 8,
           weak: 6,
@@ -171,6 +296,7 @@
           maxInjury: 3,
           dr: 0,
           armor: 0,
+          energy: 0,
           atk: 5,
           def: 5,
           weak: 3,
@@ -183,6 +309,7 @@
           maxInjury: 5,
           dr: 0,
           armor: 0,
+          energy: 2,
           atk: 6,
           def: 6,
           weak: 4,
@@ -235,10 +362,10 @@
             { id: 'ricochet', name: 'Ricochet (Signature)', cost: 1, timing: 'Prep', roll: 'attack', desc: 'Bounces a full 7d6 shot off drone/surfaces to hit up to 2 ranged targets (ignores cover on 2nd). Solo-Boss Mode: +2d6 or ignores 1 DR/Armor.' },
             { id: 'quake_strafe', name: 'Quake Strafe (1/Turn)', cost: 1, timing: 'Prep', roll: null, desc: 'Vault or slide between cover during a movement half-action without triggering a free melee counter-attack.' },
             { id: 'drone_airburst', name: 'Drone Airburst', cost: 1, timing: 'Prep', roll: null, desc: 'Drone carries a thrown grenade over the zone—enemies take -1d6 to dodge, and Vex cleanly excludes 1 adjacent ally.' },
-            { id: 'rail_dash', name: 'Rail-Dash', cost: 2, timing: 'Prep', roll: 'attack', desc: 'Kinetic burst to reposition anywhere across the room + gain +1 Victory Level on a flanking shot this turn.' }
+            { id: 'rail_dash', name: 'Kinetic Dash', cost: 2, timing: 'Prep', roll: 'attack', desc: 'Kinetic burst to reposition anywhere across the room + gain +1 Victory Level on a flanking shot this turn.' }
           ],
           ultimate: {
-            name: 'Kill-Box Prism',
+            name: 'Kill-Box Matrix',
             cost: 5,
             desc: 'Fires one 9d6 rail shot between 4 drone prism nodes. Swarm Pattern: full VL to Primary, half VL (rounded down, min 1) to up to 3 Secondary targets. Focused Cage (1–2 targets): +2 VL and ignores 2 DR/Armor. Free arena reposition.'
           }
@@ -260,11 +387,11 @@
           ],
           abilities: [
             { id: 'triple_sixes', name: "Triple Sixes (Triple 6'$)", cost: 1, timing: 'Prep', roll: 'triple6', desc: 'Roll 3d6: 2 Wins = allies +1d6; 3 Wins = allies +2d6 & +1 Energy; 2 Losses = enemy -1d6; 3 Losses = enemy -2d6 & -1 Armor/DR. Each 6 adds +1 VL/die; 6-6-6 = Devil\'s Payout (all targets).' },
-            { id: 'prune_1', name: 'Prune Timeline (Cleanse)', cost: 1, timing: 'Prep', roll: null, desc: 'Snips a bad-luck branch off one ally (or himself), clearing ALL accumulated Strain Charges.' },
-            { id: 'prune_2', name: 'Prune Timeline (Cleanse + Reroll)', cost: 2, timing: 'Prep', roll: null, desc: 'Clears ALL accumulated Strain Charges on an ally/self AND grants 1 failed-die reroll on their next check.' },
+            { id: 'prune_1', name: 'Timeline Shuffle (Cleanse)', cost: 1, timing: 'Prep', roll: null, desc: 'Snips a bad-luck branch off one ally (or himself), clearing ALL accumulated Strain Charges.' },
+            { id: 'prune_2', name: 'Timeline Shuffle (Cleanse + Reroll)', cost: 2, timing: 'Prep', roll: null, desc: 'Clears ALL accumulated Strain Charges on an ally/self AND grants 1 failed-die reroll on their next check.' },
             { id: 'wager_double', name: "Devil's Wager: Double or Nothing", cost: 2, timing: 'Prep', roll: 'attack', desc: 'Max 1 deal/turn. Call before rolling: on a win, double your Victory Level (max +3 bonus VL); on a loss, take 2 Strain Charges.' },
             { id: 'wager_swap', name: "Devil's Wager: Timeline Swap", cost: 2, timing: 'Prep', roll: 'attack', desc: 'Max 1 deal/turn. After an opposed roll, swap 1 enemy Win (4–6) with 1 of your Losses (1–3); if you still lose, take 1 Strain Charge.' },
-            { id: 'wager_loan', name: "Devil's Wager: Devil's Loan (1/Enc)", cost: 0, timing: 'Prep', roll: null, desc: 'Max 1 deal/turn. Immediately gain +2 Energy now in exchange for 2 Strain Charges (cannot be cleared by Prune Timeline).' }
+            { id: 'wager_loan', name: "Devil's Wager: Devil's Due (1/Enc)", cost: 0, timing: 'Prep', roll: null, desc: 'Max 1 deal/turn. Immediately gain +2 Energy now in exchange for 2 Strain Charges (cannot be cleared by Timeline Shuffle).' }
           ],
           ultimate: {
             name: 'The House Always Wins',
@@ -313,18 +440,19 @@
           passives: [
             { title: 'Splitting Bone Staff / Sword (0 Energy Cleave)', text: 'His cursed Bone Staff splits into a Bone Sword—Staff for healing/buffing, Sword for combat. 1.0 Fighting Groups: One 7d6 Bone Sword roll engages up to 3 adjacent enemies.' },
             { title: 'STR Passive (1/Encounter)', text: 'STR +1 lets Buck reduce an incoming attack\'s Victory Level by 1, once per combat encounter.' },
-            { title: 'Quirk — The Wendigo\'s Hunger', text: 'Dropping an enemy in melee or hitting 3+ Injury flares the curse: +1d6 Bone Sword strikes, BUT healing/Staff skills (Field Triage, Botanical Purge) cost +1 extra Energy or 1 Strain Charge.' }
+            { title: 'Quirk — The Wendigo\'s Hunger', text: 'Dropping an enemy in melee or hitting 3+ Injury flares the curse: +1d6 Bone Sword strikes, BUT healing/Staff skills (Medkit, King\'s Foil) cost +1 extra Energy or 1 Strain Charge.' }
           ],
           abilities: [
-            { id: 'field_triage_1', name: 'Field Triage (1–2 Energy)', cost: 1, timing: 'Prep', roll: null, desc: 'Clears -2d6 per Energy of Injury penalties on an ally for the rest of the encounter (until new Injury). Retains actual Injury.' },
-            { id: 'botanical_purge', name: 'Botanical Purge', cost: 1, timing: 'Prep', roll: null, desc: 'Adjacent ally/self: clears ALL accumulated Strain Charges AND cures any physical debuff (prone, staggered, pinned, or poison).' },
-            { id: 'muscle_overcharge_1', name: 'Muscle Overcharge (1E / 2E)', cost: 1, timing: 'Prep', roll: null, desc: 'Full-round boost (all physical attack & defense rolls): 1 Energy = +1d6; 2 Energy = +2d6 AND +1 temporary Injury buffer.' },
-            { id: 'marrow_guard', name: 'Marrow Guard (Bone Sword)', cost: 2, timing: 'Prep', roll: 'attack', desc: '7d6 Bone Sword strike. On a hit, forgo 1 Victory Level to grow +2 temporary Armor Points until next turn.' }
+            { id: 'field_triage_1', name: 'Medkit (1–2 Energy)', cost: 1, timing: 'Prep', roll: null, desc: 'Clears -2d6 per Energy of Injury penalties on an ally for the rest of the encounter (until new Injury). Retains actual Injury.' },
+            { id: 'botanical_purge', name: "King's Foil", cost: 1, timing: 'Prep', roll: null, desc: 'Adjacent ally/self: clears ALL accumulated Strain Charges AND cures any physical debuff (prone, staggered, pinned, or poison).' },
+            { id: 'muscle_overcharge_1', name: 'Superman Syndrome (1E / 2E)', cost: 1, timing: 'Prep', roll: null, desc: 'Full-round boost (all physical attack & defense rolls): 1 Energy = +1d6; 2 Energy = +2d6 AND +1 temporary Injury buffer.' },
+            { id: 'energy_transfer', name: 'Energy Transfer (Bone Staff)', cost: 1, timing: 'Prep', roll: null, desc: 'Channel 1–2 Energy directly from Buck\'s Energy pool into an adjacent ally.' },
+            { id: 'marrow_guard', name: 'Austin 3:16 (Bone Sword)', cost: 2, timing: 'Prep', roll: 'attack', desc: '7d6 Bone Sword strike. On a hit, forgo 1 Victory Level to grow +2 temporary Armor Points until next turn.' }
           ],
           ultimate: {
             name: "Wendigo's Marrow",
             cost: 5,
-            desc: 'ONLY mid-fight real heal: channels his Bone Staff so all allies in range heal 2 real Injury Levels and gain +2d6 Muscle Overcharge, then splits into his Bone Sword for +2 temp Armor and a 9d6 sweep (up to 4 adjacent enemies).'
+            desc: 'ONLY mid-fight real heal: channels his Bone Staff so all allies in range heal 2 real Injury Levels and gain +2d6 Superman Syndrome, then splits into his Bone Sword for +2 temp Armor and a 9d6 sweep (up to 4 adjacent enemies).'
           }
         }
       };
@@ -334,25 +462,15 @@
         { cat: 'Offensive', name: 'Overcharge Strike (+1d6)', cost: 1, timing: 'Prep', desc: 'Add +1d6 to one attack roll.' },
         { cat: 'Offensive', name: 'Overcharge Strike (+2d6)', cost: 2, timing: 'Prep', desc: 'Add +2d6 to one attack roll.' },
         { cat: 'Offensive', name: 'Armor Piercer', cost: 2, timing: 'Prep', desc: 'Ignore up to 2 points of target DR or Armor.' },
-        { cat: 'Offensive', name: 'Double-Tap / Flurry', cost: 2, timing: 'Prep', desc: 'Use 2nd half-action for a second full attack roll (max 1/turn).' },
-        { cat: 'Offensive', name: 'Signature Arc (AoE)', cost: 2, timing: 'Prep', desc: 'Apply one ranged/energy attack to up to 3 clustered foes.' },
-        { cat: 'Offensive', name: 'Crippling Blow', cost: 1, timing: 'Prep', desc: 'Forgo 1 VL on hit to stagger/prone (-1d6 next roll).' },
-        { cat: 'Offensive', name: 'Siphon Strike', cost: 2, timing: 'Prep', desc: 'Convert 1 VL on hit to clear 1 Strain Charge (or +1 temp buffer).' },
-        // Defensive
-        { cat: 'Defensive', name: 'Ablative Barrier', cost: 1, timing: 'Play', desc: 'Reaction: cut incoming Injury by 1 per Energy spent (1–2 Energy).' },
+        // Defensive (Play Reactions)
+        { cat: 'Defensive', name: 'Reductive Armor', cost: 1, timing: 'Play', desc: 'Reaction: cut incoming Injury by 1 per Energy spent (1–2 Energy).' },
         { cat: 'Defensive', name: 'Pain Suppression', cost: 1, timing: 'Play', desc: 'Reaction: negate -2d6 Injury penalty for 1 round (or stay up 1 round).' },
         { cat: 'Defensive', name: 'Energy Ward', cost: 1, timing: 'Play', desc: 'Reaction: +2d6 to resist mind effects, fear, or hazards.' },
         { cat: 'Defensive', name: 'Guard Ally', cost: 1, timing: 'Play', desc: 'Reaction: intercept an incoming hit aimed at an adjacent ally.' },
-        { cat: 'Defensive', name: 'Phase Dodge', cost: 2, timing: 'Prep', desc: '+2d6 to a Defense Roll and disengage out of melee safely.' },
-        { cat: 'Defensive', name: 'Deflect / Counter-Snap', cost: 2, timing: 'Prep', desc: 'Deal 1 Injury (or knockback) if your Defense Roll wins by 2+.' },
-        // Utility
-        { cat: 'Utility', name: 'Calculated Precision', cost: 1, timing: 'Prep', desc: 'Reroll up to 2 failed dice on a skill check or key action.' },
-        { cat: 'Utility', name: 'Reflex Spike', cost: 1, timing: 'Prep', desc: 'Act first at the top of the Play phase for 1 round.' },
-        { cat: 'Utility', name: 'Swift Surge', cost: 2, timing: 'Prep', desc: 'Gain 1 extra half-action during your 2-part turn.' },
-        { cat: 'Utility', name: 'Environmental Reshape', cost: 1, timing: 'Prep', desc: 'Alter cover/terrain (1–2 Energy) to shift a CL by 1–2.' },
+        // Utility (Out-of-combat utility skills cost 0 Energy)
+        { cat: 'Utility', name: 'Dumb Luck', cost: 1, timing: 'Prep', desc: 'Reroll 1 failed die (Rul3tt3 gets 2 failed-die rerolls for 1 Energy).' },
         { cat: 'Utility', name: 'Team Conduit', cost: 1, timing: 'Prep', desc: 'Project +1d6 Assist to an ally\'s roll from range.' },
-        { cat: 'Utility', name: 'Energy Transfer', cost: 1, timing: 'Prep', desc: 'Channel 1–2 Energy from your pool to an adjacent ally.' },
-        { cat: 'Utility', name: 'Resonance Ping', cost: 1, timing: 'Prep', desc: 'Lower Investigation/Perception CL by 1 or scan enemy defenses.' }
+        { cat: 'Utility', name: 'Resonance Ping', cost: 1, timing: 'Prep', desc: 'Lower Investigation/Perception CL by 1 (Suisei Satsuki lowers CL by 2) or scan enemy defenses. Free out of combat.' }
       ];
 
       function createDefaultCharState(id) {
@@ -372,7 +490,8 @@
           loanUsed: false,
           bookQuirk: false,
           wendigoFlare: false,
-          strUsed: false
+          strUsed: false,
+          missionGear: ''
         };
       }
 
@@ -386,6 +505,7 @@
           maxInjury: Math.max(1, parseInt(raw && raw.maxInjury, 10) || 5),
           dr: Math.max(0, parseInt(raw && raw.dr, 10) || 0),
           armor: Math.max(0, parseInt(raw && raw.armor, 10) || 0),
+          energy: Math.max(0, parseInt(raw && raw.energy, 10) || 0),
           atk: Math.max(1, parseInt(raw && raw.atk, 10) || 5),
           def: Math.max(1, parseInt(raw && raw.def, 10) || 5),
           weak: Math.max(1, parseInt(raw && raw.weak, 10) || 4),
@@ -419,9 +539,12 @@
           houseWinsAt: 0,
           houseWinsActive: false,
           customMod: 0,
+          worldMod: 0,
+          worldModLabel: 'Planet Interference',
           lastRoll: null,
           log: [],
           encounter: [],
+          battleMap: createDefaultBattleMap(),
           chars: {
             vex: createDefaultCharState('vex'),
             rul3tt3: createDefaultCharState('rul3tt3'),
@@ -442,6 +565,9 @@
             ...parsed,
             encounter: normalizeEncounterList(parsed.encounter),
             houseWinsActive: Boolean(parsed.houseWinsActive),
+            worldMod: Math.max(-4, Math.min(4, parseInt(parsed.worldMod, 10) || 0)),
+            worldModLabel: String(parsed.worldModLabel || 'Planet Interference'),
+            battleMap: normalizeBattleMap(parsed.battleMap),
             chars: {
               vex: { ...def.chars.vex, ...(parsed.chars && parsed.chars.vex) },
               rul3tt3: { ...def.chars.rul3tt3, ...(parsed.chars && parsed.chars.rul3tt3) },
@@ -543,6 +669,18 @@
         pushPath('/houseWinsActive', Boolean(state.houseWinsActive));
       }
 
+      function syncWorldMod() {
+        if (lockedChar) return;
+        markLocalMutation();
+        pushPath('/worldMod', state.worldMod);
+        pushPath('/worldModLabel', state.worldModLabel);
+      }
+
+      function syncBattleMap() {
+        markLocalMutation();
+        pushPath('/battleMap', state.battleMap);
+      }
+
       function syncEncounter() {
         if (lockedChar) return;
         markLocalMutation();
@@ -569,7 +707,7 @@
         pushPath('/log', entry, 'POST');
       }
 
-      function computeRoomFingerprint(chars, lastRoll, logTopId, logLen, houseWinsAt, houseWinsActive, encounter) {
+      function computeRoomFingerprint(chars, lastRoll, logTopId, logLen, houseWinsAt, houseWinsActive, encounter, worldMod, worldModLabel, battleMap) {
         return JSON.stringify({
           chars,
           lastRollId: lastRoll && (lastRoll.id || lastRoll.label),
@@ -578,6 +716,9 @@
           logLen,
           houseWinsAt,
           houseWinsActive,
+          worldMod,
+          worldModLabel,
+          battleMap,
           encounter: lockedChar ? null : encounter
         });
       }
@@ -634,6 +775,9 @@
 
             const remoteHouseWins = Number(data.houseWinsAt) || 0;
             const remoteHouseWinsActive = Boolean(data.houseWinsActive);
+            const nextWorldMod = Math.max(-4, Math.min(4, parseInt(data.worldMod, 10) || 0));
+            const nextWorldModLabel = String(data.worldModLabel || 'Planet Interference');
+            const nextBattleMap = data.battleMap ? normalizeBattleMap(data.battleMap) : state.battleMap;
             const nextEncounter = lockedChar ? [] : normalizeEncounterList(data.encounter);
             const fp = computeRoomFingerprint(
               nextChars,
@@ -642,15 +786,21 @@
               nextLog.length,
               remoteHouseWins,
               remoteHouseWinsActive,
-              nextEncounter
+              nextEncounter,
+              nextWorldMod,
+              nextWorldModLabel,
+              nextBattleMap
             );
 
-            if (fp !== lastSyncedHash) {
+            if (fp !== lastSyncedHash && !isDraggingMapItem) {
               lastSyncedHash = fp;
               state.chars = nextChars;
               state.lastRoll = nextLastRoll;
               state.log = nextLog;
               state.houseWinsActive = remoteHouseWinsActive;
+              state.worldMod = nextWorldMod;
+              state.worldModLabel = nextWorldModLabel;
+              state.battleMap = nextBattleMap;
               if (!lockedChar) {
                 state.encounter = nextEncounter;
               }
@@ -694,6 +844,9 @@
           chars: state.chars,
           houseWinsAt: state.houseWinsAt || 0,
           houseWinsActive: Boolean(state.houseWinsActive),
+          worldMod: state.worldMod || 0,
+          worldModLabel: state.worldModLabel || 'Planet Interference',
+          battleMap: state.battleMap,
           lastRoll: state.lastRoll,
           log: logObj
         };
@@ -960,10 +1113,11 @@
         return Math.max(0, cs.injury - suppressed);
       }
 
-      function getEffectivePool(charDef, cs) {
+      function getEffectivePool(charDef, cs, includeWorldMod = true) {
         const penalty = getNetWoundPenalty(cs);
         const wendigoBonus = (charDef.id === 'buck' && cs.wendigoFlare) ? 1 : 0;
-        return Math.max(1, charDef.baseAttack - penalty + wendigoBonus + state.customMod);
+        const wMod = includeWorldMod ? (parseInt(state.worldMod, 10) || 0) : 0;
+        return Math.max(1, charDef.baseAttack - penalty + wendigoBonus + wMod + state.customMod);
       }
 
       function rollDie(sides) {
@@ -1675,10 +1829,10 @@
           executePoolRoll('Communion with the Demiurge (9d6)', 9);
           return;
         } else if (charId === 'vex') {
-          addLog(charDef.name, `ULTIMATE: Kill-Box Prism! Max Energy drops to ${cs.maxEnergy}.`, 'success');
-          showToast('Kill-Box Prism! Rolling 9d6 Rail Bounce.', 'success');
+          addLog(charDef.name, `ULTIMATE: Kill-Box Matrix! Max Energy drops to ${cs.maxEnergy}.`, 'success');
+          showToast('Kill-Box Matrix! Rolling 9d6 Rail Bounce.', 'success');
           syncChar('vex');
-          executePoolRoll('Kill-Box Prism (9d6)', 9);
+          executePoolRoll('Kill-Box Matrix (9d6)', 9);
           return;
         }
         saveState();
@@ -1688,7 +1842,7 @@
       // Ally Target Picker for Support Abilities
       const SUPPORT_ABILITIES = {
         field_triage_1: {
-          title: 'Field Triage',
+          title: 'Medkit',
           tiers: [
             { cost: 1, label: '1 Energy (-2d6 Injury Penalty)' },
             { cost: 2, label: '2 Energy (-4d6 Injury Penalty)' }
@@ -1699,7 +1853,7 @@
           hint: 'Clears -2d6 per Energy of active Injury penalties on the chosen squadmate.'
         },
         botanical_purge: {
-          title: 'Botanical Purge',
+          title: "King's Foil",
           tiers: [{ cost: 1, label: '1 Energy' }],
           wendigoStaffTax: true,
           allowSelf: true,
@@ -1707,7 +1861,7 @@
           hint: 'Clears non-collateral Strain Charges & cures physical debuffs (prone, staggered, pinned, poison).'
         },
         muscle_overcharge_1: {
-          title: 'Muscle Overcharge',
+          title: 'Superman Syndrome',
           tiers: [
             { cost: 1, label: '1 Energy (+1d6 Physical Rolls)' },
             { cost: 2, label: '2 Energy (+2d6 & +1 Temp Buffer)' }
@@ -1718,15 +1872,15 @@
           hint: 'Full-round physical attack & defense boost on self or an ally.'
         },
         prune_1: {
-          title: 'Prune Timeline (Cleanse)',
+          title: 'Timeline Shuffle (Cleanse)',
           tiers: [{ cost: 1, label: '1 Energy' }],
           wendigoStaffTax: false,
           allowSelf: true,
           requiresPoolEnergy: false,
-          hint: 'Clears all non-collateral Strain Charges on the chosen ally (Devil\'s Loan collateral is preserved).'
+          hint: 'Clears all non-collateral Strain Charges on the chosen ally (Devil\'s Due collateral is preserved).'
         },
         prune_2: {
-          title: 'Prune Timeline (Cleanse + Reroll)',
+          title: 'Timeline Shuffle (Cleanse + Reroll)',
           tiers: [{ cost: 2, label: '2 Energy' }],
           wendigoStaffTax: false,
           allowSelf: true,
@@ -1992,7 +2146,7 @@
           const locked = targetCs.collateralStrain || 0;
           const cleared = Math.max(0, preCastTargetStrain - locked);
           targetCs.strain = locked + (casterId === targetId ? addedCasterStrain : 0);
-          effectSummary = `cleared ${cleared} Strain Charge${cleared === 1 ? '' : 's'} & cured physical debuffs${locked > 0 ? ` (${locked} Devil's Loan collateral preserved)` : ''}`;
+          effectSummary = `cleared ${cleared} Strain Charge${cleared === 1 ? '' : 's'} & cured physical debuffs${locked > 0 ? ` (${locked} Devil's Due collateral preserved)` : ''}`;
         } else if (abilityKey === 'muscle_overcharge_1') {
           effectSummary = tierCost === 2
             ? 'granted +2d6 on physical attack & defense rolls + 1 temporary Injury buffer for 1 round'
@@ -2002,7 +2156,7 @@
           const cleared = Math.max(0, preCastTargetStrain - locked);
           targetCs.strain = locked + (casterId === targetId ? addedCasterStrain : 0);
           const rerollBonus = abilityKey === 'prune_2' ? ' + 1 failed-die reroll on next check' : '';
-          effectSummary = `cleared ${cleared} Strain Charge${cleared === 1 ? '' : 's'}${rerollBonus}${locked > 0 ? ` (${locked} Devil's Loan collateral preserved)` : ''}`;
+          effectSummary = `cleared ${cleared} Strain Charge${cleared === 1 ? '' : 's'}${rerollBonus}${locked > 0 ? ` (${locked} Devil's Due collateral preserved)` : ''}`;
         }
 
         if (state.lastRoll && state.lastRoll.type === 'strain' && strainDicePushed > 0) {
@@ -2060,6 +2214,7 @@
           maxInjury: tpl.maxInjury,
           dr: tpl.dr,
           armor: tpl.armor,
+          energy: tpl.energy || 0,
           atk: tpl.atk,
           def: tpl.def,
           weak: tpl.weak,
@@ -2241,9 +2396,9 @@
                     <button type="button" data-enemy-rem="${escapeHtml(foe.id)}" title="Remove Enemy" class="px-2 py-1 rounded-md bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-[11px] font-bold text-rose-200 shrink-0">✕</button>
                   </div>
 
-                  <!-- Injury + DR + Armor Row -->
+                  <!-- Injury + DR + Armor + Energy Row -->
                   <div class="grid grid-cols-12 gap-2">
-                    <div class="col-span-6 rounded-lg bg-slate-950/80 border border-slate-800 p-2">
+                    <div class="col-span-12 sm:col-span-6 rounded-lg bg-slate-950/80 border border-slate-800 p-2">
                       <div class="flex items-center justify-between gap-1">
                         <span class="text-[10px] font-bold uppercase text-rose-300">Injury</span>
                         <div class="flex items-center gap-1 text-xs font-mono">
@@ -2258,7 +2413,7 @@
                       </div>
                     </div>
 
-                    <div class="col-span-3 rounded-lg bg-slate-950/80 border border-slate-800 p-2 flex flex-col justify-between">
+                    <div class="col-span-4 sm:col-span-2 rounded-lg bg-slate-950/80 border border-slate-800 p-2 flex flex-col justify-between">
                       <div class="text-[10px] font-bold uppercase text-amber-300 text-center">DR${st.minusDr ? ` (${effDr})` : ''}</div>
                       <div class="flex items-center justify-between gap-1 mt-1">
                         <button type="button" data-enemy-dr-delta="-1" data-enemy-id="${escapeHtml(foe.id)}" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">-</button>
@@ -2267,12 +2422,21 @@
                       </div>
                     </div>
 
-                    <div class="col-span-3 rounded-lg bg-slate-950/80 border border-slate-800 p-2 flex flex-col justify-between">
+                    <div class="col-span-4 sm:col-span-2 rounded-lg bg-slate-950/80 border border-slate-800 p-2 flex flex-col justify-between">
                       <div class="text-[10px] font-bold uppercase text-cyan-300 text-center">Armor</div>
                       <div class="flex items-center justify-between gap-1 mt-1">
-                        <button type="button" data-enemy-armor-delta="-1" data-enemy-id="${escapeHtml(foe.id)}" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">-</button>
+                        <button type="button" data-enemy-armor-delta="-1" data-enemy-id="${escapeHtml(foe.id)}" class="w-5 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">-</button>
                         <span class="text-sm font-black font-mono text-cyan-200">${foe.armor}</span>
-                        <button type="button" data-enemy-armor-delta="1" data-enemy-id="${escapeHtml(foe.id)}" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">+</button>
+                        <button type="button" data-enemy-armor-delta="1" data-enemy-id="${escapeHtml(foe.id)}" class="w-5 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">+</button>
+                      </div>
+                    </div>
+
+                    <div class="col-span-4 sm:col-span-2 rounded-lg bg-slate-950/80 border border-slate-800 p-2 flex flex-col justify-between">
+                      <div class="text-[10px] font-bold uppercase text-indigo-300 text-center">Energy</div>
+                      <div class="flex items-center justify-between gap-1 mt-1">
+                        <button type="button" data-enemy-energy-delta="-1" data-enemy-id="${escapeHtml(foe.id)}" class="w-5 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">-</button>
+                        <span class="text-sm font-black font-mono text-indigo-200">${foe.energy || 0}</span>
+                        <button type="button" data-enemy-energy-delta="1" data-enemy-id="${escapeHtml(foe.id)}" class="w-5 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">+</button>
                       </div>
                     </div>
                   </div>
@@ -2335,6 +2499,16 @@
                 <p class="text-xs text-slate-400 mt-0.5">Enemy dice rolls broadcast to the shared Combat Log; Injury, DR, and Armor updates remain strictly private.</p>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
+                <div class="inline-flex items-center gap-1 bg-slate-950/90 border border-violet-500/40 rounded-lg px-2 py-1">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-violet-300 mr-1">World Combat Mod:</span>
+                  ${[0, -1, -2].map(v => `
+                    <button type="button" data-set-world-mod="${v}" class="px-2 py-0.5 rounded text-[11px] font-mono font-bold transition ${
+                      (state.worldMod || 0) === v
+                        ? (v === 0 ? 'bg-emerald-600/35 border border-emerald-400 text-emerald-100' : 'bg-violet-600/40 border border-violet-400 text-violet-100')
+                        : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-transparent'
+                    }">${v === 0 ? '0d6' : v + 'd6'}</button>
+                  `).join('')}
+                </div>
                 <button type="button" id="btn-toggle-house-wins" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
                   houseOn
                     ? 'bg-amber-500/25 border-amber-400 text-amber-100 shadow-sm shadow-amber-500/20'
@@ -2390,28 +2564,202 @@
         }
       }
 
+      function canDragToken(tok) {
+        if (!lockedChar) return true;
+        return tok.owner === lockedChar;
+      }
+
+      function tokenColorClasses(color) {
+        const map = {
+          cyan: 'bg-cyan-500/30 border-cyan-300 text-cyan-100',
+          sky: 'bg-sky-500/30 border-sky-300 text-sky-100',
+          amber: 'bg-amber-500/30 border-amber-300 text-amber-100',
+          violet: 'bg-violet-500/30 border-violet-300 text-violet-100',
+          emerald: 'bg-emerald-500/30 border-emerald-300 text-emerald-100',
+          rose: 'bg-rose-600/40 border-rose-300 text-rose-100',
+          orange: 'bg-orange-500/35 border-orange-300 text-orange-100',
+          slate: 'bg-slate-700/70 border-slate-300 text-slate-100'
+        };
+        return map[color] || map.slate;
+      }
+
+      function zoneColorClasses(color) {
+        const map = {
+          slate: 'bg-slate-700/35 border-slate-400/50 text-slate-200',
+          violet: 'bg-violet-600/25 border-violet-400/60 text-violet-200',
+          amber: 'bg-amber-500/20 border-amber-400/60 text-amber-200',
+          emerald: 'bg-emerald-600/20 border-emerald-400/50 text-emerald-200',
+          rose: 'bg-rose-600/20 border-rose-400/60 text-rose-200'
+        };
+        return map[color] || map.slate;
+      }
+
+      function syncEncounterTokensToMap() {
+        if (lockedChar) return;
+        const bm = state.battleMap;
+        const activeEnemies = state.encounter.filter(e => e.injury < e.maxInjury);
+        const activeIds = new Set(activeEnemies.map(e => e.id));
+        // Remove enemy tokens that are no longer active
+        bm.tokens = bm.tokens.filter(t => t.kind !== 'enemy' || !t.enemyId || activeIds.has(t.enemyId));
+        // Add missing active enemies on the right side of the map
+        let added = 0;
+        activeEnemies.forEach((foe, idx) => {
+          const existing = bm.tokens.find(t => t.enemyId === foe.id);
+          if (existing) {
+            existing.label = foe.name;
+            existing.short = foe.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'EN';
+          } else {
+            const isBoss = foe.preset === 'monarch' || /monarch/i.test(foe.name);
+            bm.tokens.push({
+              id: 'tok_e_' + foe.id,
+              enemyId: foe.id,
+              label: foe.name,
+              short: isBoss ? '👑' : foe.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'EN',
+              kind: 'enemy',
+              owner: null,
+              color: isBoss ? 'orange' : 'rose',
+              x: isBoss ? 78 : Math.min(88, 66 + (idx % 3) * 8),
+              y: Math.min(86, 22 + (idx * 15) % 66)
+            });
+            added += 1;
+          }
+        });
+        saveState();
+        syncBattleMap();
+        render();
+        showToast(added > 0 ? `Synced ${added} enemy token${added === 1 ? '' : 's'} onto the map!` : 'Map enemy tokens updated!', 'info');
+      }
+
+      function renderMapPanel() {
+        const panel = document.getElementById('map-panel');
+        if (!panel) return;
+        if (state.activeView !== 'map') {
+          panel.classList.add('hidden');
+          panel.classList.remove('flex');
+          panel.innerHTML = '';
+          return;
+        }
+        panel.classList.remove('hidden');
+        panel.classList.add('flex');
+
+        const bm = state.battleMap || createDefaultBattleMap();
+        const themeObj = MAP_THEMES[bm.theme] || MAP_THEMES.clearing;
+        const wMod = parseInt(state.worldMod, 10) || 0;
+
+        const zonesHtml = (bm.zones || []).map(z => {
+          const zCls = zoneColorClasses(z.color);
+          const radiusCls = z.shape === 'circle' ? 'rounded-full' : 'rounded-xl';
+          return `
+            <div
+              data-map-drag="zone"
+              data-map-id="${escapeHtml(z.id)}"
+              style="left: ${z.x}%; top: ${z.y}%; width: ${z.w}%; height: ${z.h}%;"
+              class="map-zone ${radiusCls} border-2 border-dashed ${zCls} flex items-center justify-center p-1 text-center ${lockedChar ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}"
+            >
+              <span class="text-[10px] font-bold uppercase tracking-wider drop-shadow pointer-events-none select-none">${escapeHtml(z.label)}</span>
+              ${lockedChar ? '' : `<button type="button" data-map-del-zone="${escapeHtml(z.id)}" title="Remove Zone" class="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-slate-950 border border-rose-400 text-[9px] text-rose-300 flex items-center justify-center hover:bg-rose-600 hover:text-white">✕</button>`}
+            </div>
+          `;
+        }).join('');
+
+        const tokensHtml = (bm.tokens || []).map(t => {
+          const draggable = canDragToken(t);
+          const isBoss = t.kind === 'enemy' && (t.color === 'orange' || /monarch/i.test(t.label));
+          const sizeCls = isBoss ? 'w-14 h-14 text-base' : t.kind === 'drone' ? 'w-8 h-8 text-[10px]' : 'w-11 h-11 text-xs';
+          const cCls = tokenColorClasses(t.color);
+          return `
+            <div
+              data-map-drag="token"
+              data-map-id="${escapeHtml(t.id)}"
+              style="left: ${t.x}%; top: ${t.y}%;"
+              title="${escapeHtml(t.label)}${draggable ? ' (Drag to move)' : ''}"
+              class="map-token flex flex-col items-center ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}"
+            >
+              <div class="${sizeCls} rounded-full border-2 ${cCls} flex items-center justify-center font-black shadow-lg backdrop-blur-sm relative">
+                <span class="pointer-events-none">${escapeHtml(t.short)}</span>
+                ${!lockedChar && t.kind !== 'pc' ? `<button type="button" data-map-del-token="${escapeHtml(t.id)}" title="Remove Token" class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-slate-950 border border-rose-400 text-[9px] text-rose-300 flex items-center justify-center hover:bg-rose-600 hover:text-white">✕</button>` : ''}
+              </div>
+              <span class="mt-1 px-1.5 py-0.5 rounded bg-slate-950/85 border border-slate-800 text-[10px] font-bold text-slate-200 whitespace-nowrap pointer-events-none">${escapeHtml(t.label)}</span>
+            </div>
+          `;
+        }).join('');
+
+        const gmControlsHtml = lockedChar ? `
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span>Drag <strong class="text-cyan-300">your token</strong> anywhere on the field (freeform, no grid snap). Syncs live to everyone.</span>
+            ${wMod !== 0 ? `<span class="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-400/50 text-violet-200 font-bold text-[11px]">${escapeHtml(state.worldModLabel)}: ${wMod}d6 Combat</span>` : ''}
+          </div>
+        ` : `
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${Object.keys(MAP_THEMES).map(tk => `
+                <button type="button" data-map-theme="${tk}" class="px-2 py-1 rounded-md text-[11px] font-bold border transition ${
+                  bm.theme === tk ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }">${MAP_THEMES[tk].label}</button>
+              `).join('')}
+              <button type="button" id="btn-map-toggle-grid" class="px-2 py-1 rounded-md text-[11px] font-bold border transition ${
+                bm.showGrid ? 'bg-slate-700 border-slate-400 text-white' : 'bg-slate-900 border-slate-800 text-slate-400'
+              }">Ref Grid: ${bm.showGrid ? 'ON' : 'OFF'}</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" id="btn-map-sync-enemies" class="px-2.5 py-1 rounded-md bg-rose-600/25 hover:bg-rose-600/40 border border-rose-400/50 text-[11px] font-bold text-rose-100">⚔️ Sync Encounter Enemies</button>
+              <button type="button" data-map-add-prop="canister" class="px-2 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[11px] font-bold text-amber-200">+ Canister</button>
+              <button type="button" data-map-add-prop="pylon" class="px-2 py-1 rounded-md bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-[11px] font-bold text-violet-200">+ Beacon/Pylon</button>
+              <button type="button" data-map-add-zone="cover" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-slate-200">+ Cover</button>
+              <button type="button" data-map-add-zone="hazard" class="px-2 py-1 rounded-md bg-violet-950/70 hover:bg-violet-900/70 border border-violet-500/50 text-[11px] font-bold text-violet-200">+ Hazard Zone</button>
+              <button type="button" id="btn-map-clear-extras" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-400">Clear Props/Foes</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <input id="input-map-custom-label" type="text" maxlength="24" placeholder="Custom token name (e.g. Castigar, Truck, Crate)" class="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-400" />
+            <button type="button" id="btn-map-add-custom" class="px-3 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-xs font-bold text-cyan-100">+ Drop Token</button>
+          </div>
+        `;
+
+        panel.innerHTML = `
+          <div class="glass-panel rounded-xl p-4 flex flex-col gap-3 border border-cyan-500/30">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm sm:text-base font-extrabold uppercase tracking-wider text-cyan-300">🗺️ Live Battlefield Map</h2>
+                <p class="text-[11px] text-slate-400">Freeform positioning (no grid snap) • Drag tokens to show relative range, cover, and flanking.</p>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-300">${themeObj.label}</span>
+            </div>
+            ${gmControlsHtml}
+            <div id="battle-map-stage" class="map-stage border border-slate-700/90 ${themeObj.cls}">
+              ${bm.showGrid ? '<div class="absolute inset-0 map-grid-overlay pointer-events-none"></div>' : ''}
+              ${zonesHtml}
+              ${tokensHtml}
+            </div>
+          </div>
+        `;
+      }
+
       function renderTabs() {
         const nav = document.getElementById('character-tabs');
         if (lockedChar && CHARACTERS[lockedChar]) {
-          state.activeView = 'character';
+          if (state.activeView === 'encounter') state.activeView = 'character';
           state.activeChar = lockedChar;
-          nav.innerHTML = Object.values(CHARACTERS).map(ch => {
+          const mapActiveLocked = state.activeView === 'map';
+          const lockedCards = Object.values(CHARACTERS).map(ch => {
             const isMine = ch.id === lockedChar;
             const cs = state.chars[ch.id];
             const ac = accentClasses(ch.accent);
             const statusDot = cs.injury >= ch.injuryMax ? 'bg-rose-500 animate-pulse' : cs.strain > 0 ? 'bg-amber-400' : 'bg-emerald-400';
             if (isMine) {
               return `
-                <div
+                <button
+                  type="button"
+                  data-select-char="${ch.id}"
                   role="tab"
-                  aria-selected="true"
-                  class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold border shadow-md ${ac.ring}"
+                  aria-selected="${!mapActiveLocked}"
+                  class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition ${!mapActiveLocked ? ac.ring + ' shadow-md' : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500'}"
                 >
                   <span class="w-2 h-2 rounded-full ${statusDot}"></span>
                   <span>${escapeHtml(ch.name)}</span>
                   <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-950/80 font-bold uppercase tracking-wider">🔒 Your Sheet</span>
                   <span class="px-1.5 py-0.5 rounded bg-slate-950/70 text-[10px] font-mono text-cyan-300">${cs.energy}/${cs.maxEnergy}E</span>
-                </div>
+                </button>
               `;
             }
             return `
@@ -2426,11 +2774,27 @@
               </div>
             `;
           }).join('');
+          const mapBtnLocked = `
+            <button
+              type="button"
+              id="btn-select-map"
+              role="tab"
+              aria-selected="${mapActiveLocked}"
+              class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold border transition ml-auto ${
+                mapActiveLocked
+                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100 shadow-md'
+                  : 'border-cyan-500/35 bg-slate-900/80 text-cyan-300 hover:border-cyan-400/60'
+              }"
+            >
+              <span>🗺️ Map</span>
+            </button>
+          `;
+          nav.innerHTML = lockedCards + mapBtnLocked;
           return;
         }
 
         const charTabsHtml = Object.values(CHARACTERS).map(ch => {
-          const active = state.activeView !== 'encounter' && state.activeChar === ch.id;
+          const active = state.activeView === 'character' && state.activeChar === ch.id;
           const cs = state.chars[ch.id];
           const ac = accentClasses(ch.accent);
           const statusDot = cs.injury >= ch.injuryMax ? 'bg-rose-500 animate-pulse' : cs.strain > 0 ? 'bg-amber-400' : 'bg-emerald-400';
@@ -2458,13 +2822,29 @@
         const activeFoes = state.encounter.filter(e => e.injury < e.maxInjury).length;
         const totalFoes = state.encounter.length;
         const encBadge = totalFoes > 0 ? `${activeFoes}/${totalFoes}` : '0';
-        const encounterTabHtml = `
+        const mapActive = state.activeView === 'map';
+        const mapTabHtml = `
+          <button
+            type="button"
+            id="btn-select-map"
+            role="tab"
+            aria-selected="${mapActive}"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold border transition ml-auto ${
+              mapActive
+                ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100 shadow-md'
+                : 'border-cyan-500/35 bg-slate-900/80 text-cyan-300 hover:border-cyan-400/60'
+            }"
+          >
+            <span>🗺️ Map</span>
+          </button>
+        `;
+        const encounterTabHtml = mapTabHtml + `
           <button
             type="button"
             id="btn-select-encounter"
             role="tab"
             aria-selected="${encActive}"
-            class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold border transition ml-auto ${
+            class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold border transition ${
               encActive
                 ? 'border-rose-500/70 bg-rose-500/20 text-rose-100 shadow-md'
                 : 'border-rose-500/30 bg-slate-900/80 text-rose-300/80 hover:text-rose-200 hover:border-rose-500/50'
@@ -2595,7 +2975,7 @@
                 <p class="text-[11px] text-slate-500 mt-0.5">Player: <span class="text-slate-300 font-medium">${ch.player}</span> • ${ch.vocation}</p>
               </div>
               <div class="text-right">
-                <div class="text-[10px] uppercase tracking-wider text-slate-400">Effective Pool</div>
+                <div class="text-[10px] uppercase tracking-wider text-slate-400">Combat Pool</div>
                 <div class="text-2xl font-black font-mono ${netPenalty > 0 ? 'text-amber-300' : 'text-emerald-300'}">${effPool}d6</div>
               </div>
             </div>
@@ -2666,7 +3046,7 @@
                 Pain Supp (1E): ${cs.painSuppressed ? 'ON (-2d6)' : 'OFF'}
               </button>
               <button id="btn-triage-cycle" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${cs.triageCleared > 0 ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-500/50'}">
-                Field Triage: ${cs.triageCleared > 0 ? `-${cs.triageCleared}d6 Cleared` : 'None'}
+                Medkit: ${cs.triageCleared > 0 ? `-${cs.triageCleared}d6 Cleared` : 'None'}
               </button>
             </div>
           </div>
@@ -2691,7 +3071,23 @@
             </button>
           </div>
 
+          ${(parseInt(state.worldMod, 10) || 0) !== 0 ? `
+            <div class="rounded-xl p-3 bg-violet-950/50 border border-violet-500/50 text-xs flex items-center justify-between gap-2">
+              <div>
+                <div class="font-bold text-violet-200">${escapeHtml(state.worldModLabel)}: ${state.worldMod}d6 Combat</div>
+                <div class="text-[11px] text-violet-300/80">Physical &amp; combat rolls only — Investigation unaffected.</div>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-violet-500/25 border border-violet-400/50 font-mono font-black text-violet-100">${state.worldMod}d6</span>
+            </div>
+          ` : ''}
+
           ${specialTracker}
+
+          <!-- Mission Gear / Consumables Notes -->
+          <div class="glass-panel rounded-xl p-3.5">
+            <label for="input-mission-gear" class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Mission Gear &amp; Consumables</label>
+            <textarea id="input-mission-gear" rows="2" placeholder="e.g. 1-Hit Ablative Shield, Shaman Talisman (-1 Strain), PILOT notes..." class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 focus:border-cyan-500/50 focus:outline-none text-xs text-slate-200 resize-y">${escapeHtml(cs.missionGear || '')}</textarea>
+          </div>
         `;
       }
 
@@ -2930,6 +3326,11 @@
               <button type="button" id="btn-roll-defense" class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition">
                 Defense Roll (${effPool + 2}d6, 0E &amp; Clear Strain)
               </button>
+              ${(parseInt(state.worldMod, 10) || 0) !== 0 ? `
+                <button type="button" id="btn-roll-noncombat" class="w-full py-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-100 text-xs font-bold transition">
+                  Investigate / Social (${getEffectivePool(ch, cs, false)}d6 — No World Mod)
+                </button>
+              ` : ''}
               <button type="button" id="btn-open-dice-panel" class="w-full py-2 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition flex items-center justify-center gap-1.5">
                 <span>🎲</span><span>Custom / Any Dice...</span>
               </button>
@@ -2957,7 +3358,7 @@
 
       function render() {
         if (lockedChar && CHARACTERS[lockedChar]) {
-          state.activeView = 'character';
+          if (state.activeView === 'encounter') state.activeView = 'character';
           state.activeChar = lockedChar;
         }
         const uniEl = document.getElementById('universal-skills-list');
@@ -2978,19 +3379,36 @@
         }
 
         const isEncounterView = !lockedChar && state.activeView === 'encounter';
+        const isMapView = state.activeView === 'map';
+        const hideCharCols = isEncounterView || isMapView;
         const leftEl = document.getElementById('left-panel');
         const centerEl = document.getElementById('center-panel');
-        if (leftEl) leftEl.classList.toggle('hidden', isEncounterView);
-        if (centerEl) centerEl.classList.toggle('hidden', isEncounterView);
+        if (leftEl) leftEl.classList.toggle('hidden', hideCharCols);
+        if (centerEl) centerEl.classList.toggle('hidden', hideCharCols);
+
+        const gearFocused = document.activeElement && document.activeElement.id === 'input-mission-gear';
+        const gearSelStart = gearFocused ? document.activeElement.selectionStart : null;
+        const gearSelEnd = gearFocused ? document.activeElement.selectionEnd : null;
 
         renderHeaderMode();
         renderTabs();
         renderEncounterPanel();
-        if (!isEncounterView) {
+        renderMapPanel();
+        if (!hideCharCols) {
           renderLeftPanel();
           renderCenterPanel();
         }
         renderRightPanel();
+
+        if (gearFocused && !hideCharCols) {
+          const restoredGear = document.getElementById('input-mission-gear');
+          if (restoredGear) {
+            restoredGear.focus();
+            if (gearSelStart !== null) {
+              try { restoredGear.setSelectionRange(gearSelStart, gearSelEnd); } catch (e) {}
+            }
+          }
+        }
 
         const nextUniEl = document.getElementById('universal-skills-list');
         const nextLogEl = document.getElementById('combat-log-list');
@@ -3041,6 +3459,18 @@
         }
         if (el.id === 'input-gd-custom-qty') {
           genericDiceState.newCustomCount = Math.max(1, Math.min(100, parseInt(el.value, 10) || 1));
+          return;
+        }
+        if (el.id === 'input-mission-gear') {
+          const activeId = lockedChar || state.activeChar;
+          state.chars[activeId].missionGear = el.value;
+          saveState();
+          markLocalMutation();
+          if (gearSyncDebounce) clearTimeout(gearSyncDebounce);
+          gearSyncDebounce = setTimeout(() => {
+            gearSyncDebounce = null;
+            pushPath(`/chars/${activeId}`, state.chars[activeId]);
+          }, 350);
           return;
         }
         if (el.id === 'input-gd-custom-sides') {
@@ -3143,6 +3573,128 @@
         }
         if (target.dataset.tpCast) {
           executeTargetedSupport(target.dataset.tpCast);
+          return;
+        }
+
+        // Shared Battlefield Map Tab & Controls
+        if (target.id === 'btn-select-map') {
+          state.activeView = 'map';
+          saveState();
+          render();
+          return;
+        }
+        if (target.dataset.setWorldMod !== undefined) {
+          if (lockedChar) return;
+          const v = Math.max(-4, Math.min(4, parseInt(target.dataset.setWorldMod, 10) || 0));
+          state.worldMod = v;
+          saveState();
+          syncWorldMod();
+          render();
+          showToast(v === 0 ? 'World Combat Modifier cleared (0d6)!' : `World Combat Modifier set to ${v}d6 (Combat/Physical only).`, 'info');
+          return;
+        }
+        if (target.dataset.mapTheme) {
+          if (lockedChar) return;
+          state.battleMap.theme = target.dataset.mapTheme;
+          saveState();
+          syncBattleMap();
+          render();
+          return;
+        }
+        if (target.id === 'btn-map-toggle-grid') {
+          if (lockedChar) return;
+          state.battleMap.showGrid = !state.battleMap.showGrid;
+          saveState();
+          syncBattleMap();
+          render();
+          return;
+        }
+        if (target.id === 'btn-map-sync-enemies') {
+          if (lockedChar) return;
+          syncEncounterTokensToMap();
+          return;
+        }
+        if (target.dataset.mapAddProp) {
+          if (lockedChar) return;
+          const kind = target.dataset.mapAddProp;
+          const isCanister = kind === 'canister';
+          state.battleMap.tokens.push({
+            id: 'tok_p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+            label: isCanister ? 'Canister' : 'Beacon',
+            short: isCanister ? '☢' : '◈',
+            kind: 'prop',
+            owner: null,
+            color: isCanister ? 'amber' : 'violet',
+            x: 48 + Math.round((Math.random() - 0.5) * 16),
+            y: 48 + Math.round((Math.random() - 0.5) * 16)
+          });
+          saveState();
+          syncBattleMap();
+          render();
+          return;
+        }
+        if (target.dataset.mapAddZone) {
+          if (lockedChar) return;
+          const zt = target.dataset.mapAddZone;
+          const isCover = zt === 'cover';
+          state.battleMap.zones.push({
+            id: 'zone_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+            label: isCover ? 'Cover' : 'Hazard',
+            shape: isCover ? 'rect' : 'circle',
+            color: isCover ? 'slate' : 'violet',
+            x: 50 + Math.round((Math.random() - 0.5) * 18),
+            y: 50 + Math.round((Math.random() - 0.5) * 18),
+            w: isCover ? 16 : 20,
+            h: isCover ? 12 : 20
+          });
+          saveState();
+          syncBattleMap();
+          render();
+          return;
+        }
+        if (target.id === 'btn-map-add-custom') {
+          if (lockedChar) return;
+          const inp = document.getElementById('input-map-custom-label');
+          const lbl = (inp && inp.value.trim()) || 'Marker';
+          state.battleMap.tokens.push({
+            id: 'tok_c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+            label: lbl,
+            short: lbl.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'MK',
+            kind: 'prop',
+            owner: null,
+            color: 'slate',
+            x: 50,
+            y: 50
+          });
+          saveState();
+          syncBattleMap();
+          render();
+          return;
+        }
+        if (target.dataset.mapDelToken) {
+          if (lockedChar) return;
+          state.battleMap.tokens = state.battleMap.tokens.filter(t => t.id !== target.dataset.mapDelToken);
+          saveState();
+          syncBattleMap();
+          render();
+          return;
+        }
+        if (target.dataset.mapDelZone) {
+          if (lockedChar) return;
+          state.battleMap.zones = state.battleMap.zones.filter(z => z.id !== target.dataset.mapDelZone);
+          saveState();
+          syncBattleMap();
+          render();
+          return;
+        }
+        if (target.id === 'btn-map-clear-extras') {
+          if (lockedChar) return;
+          state.battleMap.tokens = state.battleMap.tokens.filter(t => t.kind === 'pc' || t.kind === 'drone');
+          state.battleMap.zones = [];
+          saveState();
+          syncBattleMap();
+          render();
+          showToast('Cleared enemy tokens, props, and zones (PCs kept).', 'info');
           return;
         }
 
@@ -3258,6 +3810,18 @@
           if (foe) {
             const delta = parseInt(target.dataset.enemyDrDelta, 10) || 0;
             foe.dr = Math.max(0, foe.dr + delta);
+            saveState();
+            syncEncounter();
+            render();
+          }
+          return;
+        }
+        if (target.dataset.enemyEnergyDelta && target.dataset.enemyId) {
+          if (lockedChar) return;
+          const foe = state.encounter.find(x => x.id === target.dataset.enemyId);
+          if (foe) {
+            const delta = parseInt(target.dataset.enemyEnergyDelta, 10) || 0;
+            foe.energy = Math.max(0, (foe.energy || 0) + delta);
             saveState();
             syncEncounter();
             render();
@@ -3646,7 +4210,7 @@
           return;
         }
 
-        // Pain Suppression & Field Triage
+        // Pain Suppression & Medkit
         if (target.id === 'btn-pain-supp') {
           if (!cs.painSuppressed) {
             if (!spendEnergy(activeId, 1, 'Pain Suppression (Play Reaction)')) return;
@@ -3751,11 +4315,11 @@
           }
           if (ab.id === 'wager_loan') {
             if (cs.loanUsed) {
-              showToast("Devil's Loan already used this encounter!", 'warn');
+              showToast("Devil's Due already used this encounter!", 'warn');
               return;
             }
             if (cs.energy >= cs.maxEnergy) {
-              showToast('Already at Max Energy — spend Energy first before taking Devil\'s Loan!', 'warn');
+              showToast('Already at Max Energy — spend Energy first before taking Devil\'s Due!', 'warn');
               return;
             }
             cs.loanUsed = true;
@@ -3763,8 +4327,8 @@
             cs.energy += gained;
             cs.strain += 2;
             cs.collateralStrain = (cs.collateralStrain || 0) + 2;
-            addLog(ch.name, `Devil's Loan (1/Enc): Gained +${gained} Energy, took 2 non-prunable Strain Charges as collateral.`, 'warn');
-            showToast(`Devil's Loan: +${gained} Energy gained, +2 locked Strain Charges!`, 'warn');
+            addLog(ch.name, `Devil's Due (1/Enc): Gained +${gained} Energy, took 2 non-prunable Strain Charges as collateral.`, 'warn');
+            showToast(`Devil's Due: +${gained} Energy gained, +2 locked Strain Charges!`, 'warn');
             saveState();
             syncChar(activeId);
             render();
@@ -3778,7 +4342,7 @@
           if (!spendEnergy(activeId, ab.cost, ab.name)) return;
           if (ab.id === 'marrow_guard') {
             cs.tempArmor += 2;
-            showToast('Marrow Guard: +2 temp Armor added (remove if you don\'t forgo 1 VL on hit).', 'info');
+            showToast('Austin 3:16: +2 temp Armor added (remove if you don\'t forgo 1 VL on hit).', 'info');
           }
           syncChar(activeId);
           if (ab.roll === 'attack') {
@@ -3827,6 +4391,10 @@
           render();
           return;
         }
+        if (target.id === 'btn-roll-noncombat') {
+          executePoolRoll('Investigate / Non-Combat', getEffectivePool(ch, cs, false));
+          return;
+        }
         if (target.id === 'btn-roll-attack') {
           executePoolRoll('Attack Roll', getEffectivePool(ch, cs));
           return;
@@ -3853,6 +4421,52 @@
           return;
         }
       });
+
+      // Freeform Pointer Drag-and-Drop for Battlefield Map Tokens & Zones
+      document.addEventListener('pointerdown', (e) => {
+        if (e.target && e.target.closest('button')) return;
+        const dragEl = e.target && e.target.closest('[data-map-drag]');
+        if (!dragEl) return;
+        const stage = document.getElementById('battle-map-stage');
+        if (!stage) return;
+        const kind = dragEl.dataset.mapDrag;
+        const id = dragEl.dataset.mapId;
+        if (kind === 'zone' && lockedChar) return;
+        const list = kind === 'zone' ? state.battleMap.zones : state.battleMap.tokens;
+        const item = list.find(x => x.id === id);
+        if (!item) return;
+        if (kind === 'token' && !canDragToken(item)) return;
+
+        isDraggingMapItem = true;
+        activeDrag = { el: dragEl, item, stage, pointerId: e.pointerId };
+        dragEl.classList.add('dragging');
+        try { dragEl.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+      });
+
+      document.addEventListener('pointermove', (e) => {
+        if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+        const rect = activeDrag.stage.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const xPct = Math.max(3, Math.min(97, ((e.clientX - rect.left) / rect.width) * 100));
+        const yPct = Math.max(5, Math.min(95, ((e.clientY - rect.top) / rect.height) * 100));
+        activeDrag.item.x = Math.round(xPct * 10) / 10;
+        activeDrag.item.y = Math.round(yPct * 10) / 10;
+        activeDrag.el.style.left = activeDrag.item.x + '%';
+        activeDrag.el.style.top = activeDrag.item.y + '%';
+      });
+
+      function finishMapDrag(e) {
+        if (!activeDrag || (e && e.pointerId !== activeDrag.pointerId)) return;
+        activeDrag.el.classList.remove('dragging');
+        try { activeDrag.el.releasePointerCapture(activeDrag.pointerId); } catch (err) {}
+        activeDrag = null;
+        isDraggingMapItem = false;
+        saveState();
+        syncBattleMap();
+      }
+      document.addEventListener('pointerup', finishMapDrag);
+      document.addEventListener('pointercancel', finishMapDrag);
 
       // Parse URL invite params (?db=...&room=...&char=...)
       loadSyncConfig();
